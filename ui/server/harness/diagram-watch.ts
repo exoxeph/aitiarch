@@ -1,6 +1,6 @@
 // The watcher of a conversation turn that may open diagram pictures. It reads the CLI's stream-json line by line BEFORE the chat stream sees it. The one thing it allows is a Read of a copy
 // in the turn's folder (d1.png ...): the path must resolve inside the folder (the same rule as Investigate's watcher: pathInside) and be exactly one of the copies the app made. Any other tool,
-// any hook or permission event, any session that did not start with exactly the Read tool, more than DIAGRAM_MAX_TOOL_EVENTS tool events, or the CLI's own cost cap stops the turn (FenceStop,
+// any hook or permission event, any session that did not start with exactly the Read tool, more than DIAGRAM_MAX_TOOL_EVENTS tool events stops the turn (FenceStop,
 // with the cause). Allowed tool events are consumed here: the chat stream sees a session without tools, so its own strict policy stays what it was.
 import {StringDecoder} from 'node:string_decoder';
 import path from 'node:path';
@@ -54,7 +54,7 @@ export class DiagramTurnWatcher {
  }
  finish(){this.pending+=this.decoder.end();const rest=this.pending.trim();this.pending='';if(rest)this.line(rest);}
 
- private stop(code:FenceCode,cost?:number):never{throw new FenceStop(code,cost);}
+ private stop(code:FenceCode):never{throw new FenceStop(code);}
  private line(text:string){
   let e:any;try{e=JSON.parse(text);}catch{throw new Error('Invalid chat stream: the output was not valid JSON lines');}
   const size=Buffer.byteLength(text);
@@ -83,7 +83,6 @@ export class DiagramTurnWatcher {
    case 'stream_event':return this.streamEvent(e);
    case 'result':{
     const cost=typeof e.total_cost_usd==='number'&&Number.isFinite(e.total_cost_usd)&&e.total_cost_usd>=0?e.total_cost_usd:null;if(cost!==null)this.cost=cost;
-    if(/budget/i.test(sub))this.stop('budget',cost??undefined);
     this.o.forward(e);return false;
    }
    default:this.o.forward(e);return false;

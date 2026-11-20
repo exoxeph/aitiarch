@@ -1041,7 +1041,6 @@ button.claim-chip:focus-visible, .claim-action:focus-visible { outline: 2px soli
 .skills-review-note { margin: 6px 0 0; }
 .chat-review-source pre { max-height: 140px; overflow: auto; margin: 4px 0 0; padding: 8px; border-radius: var(--radius-small); background: var(--paper-2); color: var(--muted); white-space: pre-wrap; word-break: break-word; font: 12px/1.5 var(--font-mono); }
 .chat-review-total { margin: 10px 0 6px; font-size: var(--text-control); }
-.chat-review-budget { margin: 0 0 6px; color: var(--muted); font-size: var(--text-meta); line-height: 1.45; }
 .chat-review-ask { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--text-control); cursor: pointer; }
 .chat-review-actions { display: flex; gap: 8px; margin-top: 12px; }
 .chat-review-send { padding: 6px 18px; border: 1px solid var(--accent); border-radius: 999px; background: var(--accent); color: var(--canvas); font-weight: 600; cursor: pointer; }
@@ -1182,15 +1181,6 @@ button.claim-chip:focus-visible, .claim-action:focus-visible { outline: 2px soli
 .settings-dialog button:not([role="tab"]):not(.ghost):hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
 .settings-dialog button:disabled { opacity: .5; cursor: not-allowed; }
 .settings-dialog :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.meters { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
-.meter-name { display: block; margin-bottom: 4px; font-size: var(--text-control); word-break: break-all; }
-.meter-row { display: flex; align-items: center; gap: 10px; }
-.meter { flex: 1; height: 8px; overflow: hidden; border: 1px solid var(--rule); border-radius: 4px; background: var(--paper); }
-.meter i { display: block; width: 100%; height: 100%; background: var(--accent); transform-origin: left center; transition: transform 400ms ease; }
-.meter[data-tone="warn"] i { background: var(--danger); opacity: .7; }
-.meter[data-tone="full"] i { background: var(--danger); }
-.meter-label { min-width: 120px; color: var(--muted); font-size: var(--text-meta); font-variant-numeric: tabular-nums; text-align: right; }
-.meter-sub { display: block; margin-top: 2px; color: var(--muted); font-size: var(--text-meta); }
 .usage-table { width: 100%; border-collapse: collapse; font-size: var(--text-control); }
 .usage-table th, .usage-table td { padding: 6px 8px; border-bottom: 1px solid var(--rule); text-align: left; font-weight: 400; }
 .usage-table thead th { color: var(--muted); font-size: var(--text-meta); }
@@ -1199,7 +1189,6 @@ button.claim-chip:focus-visible, .claim-action:focus-visible { outline: 2px soli
   .settings-body { grid-template-columns: 1fr; }
   .settings-tabs { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--rule); }
 }
-@media (prefers-reduced-motion: reduce) { .meter i { transition: none; } }
 
 /* 2.11: Firefox has no thumb hover, so a scroller brightens its own thumb while the pointer is over it. Inner scrollers keep their scroll. */
 .pane:hover, .chat-log:hover, .thought-rails .margin-card.thought-blob:hover, .menu-tree:hover, .menu-foot:hover, .note-menu:hover, .settings-pane:hover, .session-picker-list:hover, .thought-chat:hover, .overlay-box ul:hover { scrollbar-color: var(--scroll-thumb-hover) transparent; }

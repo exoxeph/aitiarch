@@ -87,7 +87,6 @@ try {
   // The turn is in the ledger and shown on its own line, labelled Investigate: 450 new input, 3,000 cached, 90 out, $0.012. Not a chat budget.
   await panel.locator('[data-usage="investigate"]').waitFor();
   assert.equal(await panel.locator('[data-usage="investigate"]').innerText(), 'Investigate: 1 turn · 450 in · 3k cached · 90 out · $0.012', 'the Investigate footer line');
-  assert.match(await panel.locator('.chat-usage').innerText(), /No calls yet/, 'it is not in the chat usage line');
   const rows = await panel.locator('.inv-trail .inv-row:not(.inv-thinking)').evaluateAll((els) => els.map((e) => ({ state: e.dataset.state, text: e.innerText.replace(/\s+/g, ' ').trim() })));
   report.rows = rows;
   assert.deepEqual(rows.map((r) => [r.text.split(' ')[0], r.state]), [['Glob', 'ok'], ['Grep', 'ok'], ['Read', 'denied'], ['Read', 'error'], ['Read', 'ok']]);
@@ -258,8 +257,6 @@ try {
   // The ledger keeps what every turn used, also after the conversation is deleted. The same totals sit under the chat's own usage line, labelled Investigate and not added to it.
   const totals = await page.evaluate(async () => (await (await fetch('/api/usage', { credentials: 'same-origin' })).json()).investigate);
   assert(totals && totals.turns >= 8, 'the server has the Investigate totals: ' + JSON.stringify(totals));
-  await panel.locator('.chat-usage').waitFor();
-  assert.match(await panel.locator('.chat-usage').innerText(), /^No calls yet/, 'the chat usage line has no calls: Investigate is not in it');
   const line = await panel.locator('[data-usage="investigate"]').innerText();
   assert(line.startsWith('Investigate: ' + totals.turns + ' turns · '), 'the Investigate line under the chat footer says ' + totals.turns + ' turns: ' + line);
   assert.equal(await panel.locator('[data-usage="investigate"]').count(), 1);

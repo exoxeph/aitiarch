@@ -82,7 +82,7 @@ it.each(['normal-chat','skill-diagram','council'] as const)('%s reviews zero, on
     const review=await f.json('PUT','/api/chat/review',{id,path:'fixture.md',question:'What is the design?',context:[{moduleId:'this-note',ids:['note']}],session:f.session.id});
     skills=review.codexSkills??[];
     if(count)expect(review.requiresConfirmation).toBe(true);
-    await f.json('PUT','/api/council/plan',{...review.normalPlan,approve:true});
+    await f.json('PUT','/api/chat/approve-provider',{reviewId:review.reviewId,hash:review.normalPlan.hash});
     send=confirmSkills=>f.call('PUT','/api/chat/send',{reviewId:review.reviewId,confirmed:true,confirmSkills,dontAskAgain:true});
     finish=async r=>{const frames=await r.text();expect(r.status,frames).toBe(200);expect(frames).toContain('event: complete');if(count===3){expect(frames).toContain('"status":"not_found"');expect(frames).toContain('"evidence":[]');}};
    }else if(role==='skill-diagram'){

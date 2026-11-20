@@ -7,7 +7,7 @@ import {IMAGE_MAX_BYTES} from '../shared/image-attachments.ts';
 import type {ChatImageDelivery} from './chat/image-review.ts';
 import {NormalChat} from './chat/normal-answerer.ts';
 import {whyOfError} from './chat/why.ts';
-import {CHAT_MESSAGES,budgetText} from '../shared/chat.ts';
+import {CHAT_MESSAGES} from '../shared/chat.ts';
 import {validSessionId} from '../shared/harness.ts';
 import {ChatStore} from './chat/store.ts';import {ChatInsertion} from './chat/insertion.ts';import {CouncilInsertion} from './council-insertion.ts';import {InvestigateInsertion} from './investigate-insertion.ts';
 import {TESTED_CLI_VERSION} from '../shared/diagram-fence.ts';import {DiagramImageError,DiagramImageStore} from './diagram-image-store.ts';import {DIAGRAM_PNG_MAX_BYTES,DIAGRAM_PNG_NAME} from '../shared/diagram-refs.ts';
@@ -241,7 +241,7 @@ export function createApp(opts: AppOptions) {
   // Council's app-owned conversation index needs no CLI or transcript access.
   const councilIndexReady=opts.council?harnessReady.then(async h=>opts.council!.index??h?.index??await SessionIndex.open(harnessDirectory(store.rootReal))):Promise.resolve(null);
   const councilReady=opts.council?Promise.all([inkReady,councilIndexReady]).then(async([ink,index])=>new CouncilService({store,ink,index:index!,history:new CouncilHistory(index!,1024*1024,store.rootReal),availabilityChecks:opts.council!.availabilityChecks,ledger:new (await import('./ledger-store.ts')).LedgerStore(store.rootReal),adapters:opts.council!.adapters,routing:opts.council!.routing,codexSkills})):Promise.resolve(null);
-  const normalReady=Promise.all([councilIndexReady,councilReady]).then(([index,council])=>index&&council?new NormalChat({index,questions:new QuestionStore(index.dir),council,adapters:opts.council!.adapters,routing:opts.council!.routing}):undefined);
+  const normalReady=councilIndexReady.then(index=>index?new NormalChat({index,questions:new QuestionStore(index.dir),root:opts.store.rootReal,adapters:opts.council!.adapters,routing:opts.council!.routing}):undefined);
   const imageRecovery=stagedImages.recoverAbandoned().catch(()=>{console.warn('Temporary image recovery was unavailable.');});
   const chatReady:Promise<ChatRuntime>=Promise.all([inkReady,harnessReady,normalReady]).then(([ink,harness,normal])=>{const runtime=new ChatRuntime(store,ink,chatStore,opts.provider,opts.sessionModules,(node,options)=>nodeSettings.extras(node,options),harness??undefined,diagramImages,normal,{store:stagedImages,delivery:opts.chatImageDelivery},codexSkills);chatRef.resolve(runtime);return runtime;});
   const chatInsertion=insertionsReady.then(insertions=>new ChatInsertion(store,chatStore,insertions));
@@ -642,6 +642,7 @@ export function createApp(opts: AppOptions) {
     if(url.pathname.startsWith('/api/chat/')&&req.method==='PUT'){
       const b=await readBody(req) as any,runtime=await chatReady;
       try{
+        if(url.pathname==='/api/chat/approve-provider')return json(res,200,await runtime.approveProvider(b));
         if(url.pathname==='/api/chat/review')return json(res,200,await runtime.review(b));
         if(url.pathname==='/api/chat/session-preview')return json(res,200,await runtime.sessionPreview(b.path,b.context));
         if(url.pathname==='/api/chat/settings')return json(res,200,await runtime.settings(b.path,b,typeof b.session==='string'&&validSessionId(b.session)?b.session:undefined));
@@ -672,7 +673,7 @@ export function createApp(opts: AppOptions) {
         if(res.headersSent)return res.end();
         const code=e instanceof ChatError?e.code:e instanceof ProviderError?'provider_failed':'invalid_chat';
         const imageWhy=e instanceof ChatError&&/^(image|skill)_/.test(e.why?.ruleId??'')?e.why:undefined;
-        return json(res,409,{error:code,message:imageWhy?.detail??(e instanceof ChatError&&e.budget?budgetText(e.budget):CHAT_MESSAGES[code]),...(e instanceof ChatError&&e.budget?{budget:e.budget}:{}),...(imageWhy??(activePipelineConfig().normalAnswerer!=='claude'?whyOfError(code,e):{}))});
+        return json(res,409,{error:code,message:imageWhy?.detail??CHAT_MESSAGES[code],...(imageWhy??(activePipelineConfig().normalAnswerer!=='claude'?whyOfError(code,e):{}))});
       }
       throw new PathError(400,'bad_body','Unknown chat action.');
     }

@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {ANSWERERS,isNativeAnswerer,memoryText,nativeUsageText,overridesFor,saveErrorText,approvalTitle} from '../src/chat/normal-provider.ts';
+import {ANSWERERS,isNativeAnswerer,memoryText,overridesFor,saveErrorText,approvalTitle} from '../src/chat/normal-provider.ts';
 import {councilMemoryText} from '../src/chat/normal-provider.ts';
 it('names only the providers actually selected for Council, without a Claude memory claim',()=>{
  expect(councilMemoryText([])).toBe('Choose who answers this Council question.');
@@ -17,12 +17,6 @@ it('knows only Codex and Kiro are native',()=>{
  expect(ANSWERERS).toEqual(['claude','codex','kiro']);
  expect(isNativeAnswerer('codex')&&isNativeAnswerer('kiro')).toBe(true);
  expect(isNativeAnswerer('claude')||isNativeAnswerer(undefined)||isNativeAnswerer('chatgpt-plan')).toBe(false);
-});
-it('shows usage in the provider’s own unit',()=>{
- expect(nativeUsageText([{unit:'tokens',amount:1234,afterTurn:true}])).toBe('This turn used 1,234 tokens');
- expect(nativeUsageText([{unit:'credits',amount:0.05,afterTurn:true}])).toBe('This turn used 0.05 credits');
- expect(nativeUsageText(undefined,0.0123)).toBe('This turn used $0.012');
- expect(nativeUsageText([])).toBe('');
 });
 it('keeps other saved settings and drops the override for the default',()=>{
  expect(overridesFor({chat:{rollingRequestCap:5}},'codex')).toEqual({chat:{rollingRequestCap:5},normalAnswerer:'codex'});

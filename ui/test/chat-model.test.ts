@@ -1,10 +1,10 @@
 import {describe,expect,it} from 'vitest';
-import type {ChatEvent,ChatMessage,ChatUsage} from '../shared/chat.ts';
-import {applyEvent,buildContext,chipEstimate,fromStored,newTurnId,previewText,sseFrames,usageLine,formatCount,errorText,UNSTRUCTURED_LABEL,type Turn} from '../src/chat/chat-model.ts';
+import {BYTES_PER_TOKEN,textTokens} from '../shared/chat.ts';
+import type {ChatEvent,ChatMessage} from '../shared/chat.ts';
+import {applyEvent,buildContext,chipEstimate,fromStored,newTurnId,previewText,sseFrames,formatCount,errorText,UNSTRUCTURED_LABEL,type Turn} from '../src/chat/chat-model.ts';
 
 // Pure chat state: no DOM, no network. The panel only renders what these functions return.
 const message=(id:string,body='Hello **world**.'):ChatMessage=>({id,role:'assistant',body,at:'2026-01-01T00:00:00.000Z',provider:'claude',model:null,evidence:[],usage:{inputTokens:20,outputTokens:10},insertionBlocked:false});
-const usage=(over:Partial<ChatUsage>={}):ChatUsage=>({note:'n.md',calls:1,input:20,cached:5,output:10,unreportedCalls:0,tokenBudget:50000,spent:35,reserved:0,rollingRequestCap:12,windowMinutes:60,...over});
 const turn=(id:string,over:Partial<Turn>={}):Turn=>({id,question:'Why?',status:'streaming',text:'',...over});
 
 describe('streamed turns',()=>{
@@ -15,7 +15,7 @@ describe('streamed turns',()=>{
  });
  it('replaces the streamed text with the accepted message on complete',()=>{
   const m=message('a','Final **text**.');
-  const t=applyEvent([turn('a',{text:'Final *te'})],{type:'complete',id:'a',message:m,persistence:'memory',usage:usage()});
+  const t=applyEvent([turn('a',{text:'Final *te'})],{type:'complete',id:'a',message:m,persistence:'memory',usage:{note:'Plan.md',calls:1,input:20,cached:0,output:10,unreportedCalls:0,rollingRequestCap:10,windowMinutes:60}});
   expect(t[0]).toMatchObject({status:'complete',text:'Final **text**.',message:m});
  });
  it('discards the partial text on error: no partial reply is ever kept',()=>{
@@ -65,6 +65,10 @@ describe('server-sent events',()=>{
 });
 
 describe('context and estimates',()=>{
+ it('estimates text at about three bytes a token, so 19 KB is about 6k tokens, not 19k',()=>{
+  expect(BYTES_PER_TOKEN).toBe(3);expect(textTokens('a'.repeat(19000))).toBe(Math.ceil(19000/3));expect(textTokens('a'.repeat(19000))).toBeLessThan(7000);
+  expect(textTokens('')).toBe(0);expect(textTokens('é')).toBe(1);
+ });
  it('estimates tokens the way the server does (about 3 UTF-8 bytes each, rounded up), and formats them quietly',()=>{
   expect(chipEstimate('abc')).toBe(1);expect(chipEstimate('abcd')).toBe(2);expect(chipEstimate('a'.repeat(300))).toBe(100);expect(chipEstimate('é')).toBe(1);expect(chipEstimate('')).toBe(0); // 'é' is 2 bytes
   expect(formatCount(0)).toBe('0');expect(formatCount(420)).toBe('420');expect(formatCount(3200)).toBe('3.2k');expect(formatCount(48000)).toBe('48k');
@@ -82,15 +86,7 @@ describe('context and estimates',()=>{
  it('makes request ids the server accepts',()=>{expect(newTurnId()).toMatch(/^[\w-]{1,100}$/);expect(newTurnId()).not.toBe(newTurnId());});
 });
 
-describe('usage and errors',()=>{
- it('writes one calm usage line from the chat usage counters',()=>{
-  expect(usageLine(usage())).toBe('1 call · 20 in · 5 cached · 10 out · 35 of 50k tokens');
-  expect(usageLine(usage({calls:3,input:1200,cached:300,output:800,spent:2300}))).toBe('3 calls · 1.2k in · 300 cached · 800 out · 2.3k of 50k tokens');
-  expect(usageLine(usage({calls:2,input:17000,cached:3000,output:900,spent:18000}))).toBe('2 calls · 17k in · 3k cached · 900 out · 18k of 50k tokens'); // cached is shown apart from input
-  expect(usageLine(usage({calls:1,input:900,cached:0,output:100,spent:1000}))).toBe('1 call · 900 in · 100 out · 1k of 50k tokens'); // no cache reads: nothing to show
-  expect(usageLine(usage({calls:0,input:0,cached:0,output:0,spent:0}))).toBe('No calls yet · 0 of 50k tokens');
- });
- it('says when some calls did not report every counter',()=>{expect(usageLine(usage({unreportedCalls:1}))).toMatch(/some counts unreported/);});
+describe('errors',()=>{
  it('turns an error code into the sentence the server defines',()=>{
   expect(errorText('secrets_blocked')).toMatch(/secret or private key/);expect(errorText('hourly_cap')).toMatch(/hourly request cap/);
  });

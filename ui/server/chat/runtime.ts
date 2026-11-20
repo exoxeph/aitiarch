@@ -3,16 +3,16 @@ import type {ChatEvent,ChatInput,ChatReview,ChatMessage,ChatUsage,ChatErrorCode,
 import path from 'node:path';
 import {sessionModules} from './ide-sessions.ts';
 import {SESSION_NOTICES} from '../../shared/ide-sessions.ts';
-import {CHAT_LIMITS,budgetTokens,isAbortCause,nextTurnEstimate,type AbortCause,type BudgetDetail} from '../../shared/chat.ts';
+import {CHAT_LIMITS,isAbortCause,type AbortCause} from '../../shared/chat.ts';
 import {Store} from '../store.ts';import {InkStore} from '../ink-store.ts';import {LedgerStore,appendLedger,type LedgerEvent} from '../ledger-store.ts';
 import {ChatStore} from './store.ts';import {contextModules,hash,estimateTokens} from './context.ts';import {secretKinds} from './secrets.ts';
 import {prepareRequest,ProviderError,redact,type Provider,type Request,type Result} from '../providers/index.ts';
 import {CHAT_HARD_RULES,chatSessionInstruction,editorManifest,turnMessage} from './request.ts';
-import {GateRefusal,buildCarriedHistory,type Authorized,type ConversationGate} from '../harness/conversation.ts';
+import {GateRefusal,buildCarriedHistory,type ConversationGate} from '../harness/conversation.ts';
 import type {Profile} from '../../shared/profile.ts';
 import {cleanLabel,parseEditorInfo} from '../../shared/editor-context.ts';
 import {MAX_DIAGRAMS_LISTED,diagramsIn,type DiagramRef} from '../../shared/diagram-refs.ts';
-import {DIAGRAM_TURN_CAP_USD,WITHHELD_WORDS,type WithheldReason} from '../../shared/diagram-fence.ts';
+import {WITHHELD_WORDS,type WithheldReason} from '../../shared/diagram-fence.ts';
 import type {DiagramImageStore} from '../diagram-image-store.ts';
 import {FenceStop} from '../harness/diagram-fence.ts';
 import {titleOf} from '../../shared/headings.ts';
@@ -44,14 +44,14 @@ import type {ImageAvailability} from '../../shared/image-attachments.ts';
 import {CONFIRM_CODEX_SKILLS,type CodexSkillConsent} from '../providers/codex-skills.ts';
 import {checkContract} from '../../shared/persona-contract.ts';
 import type {PersonaMode} from '../../shared/persona.ts';
-export class ChatError extends Error {code:ChatErrorCode;/** For budget_reached: the numbers the gate used. */budget?:BudgetDetail;/** Which rule said no, for the page's Why? line. Reporting only. */why?:ChatWhy;constructor(code:ChatErrorCode,budget?:BudgetDetail,why?:ChatWhy){super(code);this.code=code;if(budget)this.budget=budget;if(why)this.why=why;}}
-interface Frozen {review:ChatReview;request:Request;skillNames:string[];created:number;serial:number;reservation:number;privateContext?:true;answerer:NormalAnswerer;normalReset?:boolean;routing?:RequestSettingsSnapshot;skillKey?:string;
+export class ChatError extends Error {code:ChatErrorCode;why?:ChatWhy;constructor(code:ChatErrorCode,why?:ChatWhy){super(code);this.code=code;this.why=why;}}
+interface Frozen {review:ChatReview;request:Request;skillNames:string[];created:number;serial:number;privateContext?:true;answerer:NormalAnswerer;normalReset?:boolean;routing?:RequestSettingsSnapshot;skillKey?:string;
  /** Set only by the send path after explicit image confirmation and stage revalidation. */
  confirmedImages?:ConfirmedImageSend;
  /** A harness session turn: the session id and the exact file text the CLI gets (instruction, sources, rules last). */
  session?:{id:string};addendum?:string;
- /** What this turn may do (tool-less or Read in the diagram folder), as the gate saw it at review; and the cap the grant gives it, set at send. */
- profile?:Profile;capUsd?:number;
+ /** What this turn may do (tool-less or Read in the diagram folder), as the gate saw it at review. */
+ profile?:Profile;
  /** The one line that starts the session message: what this turn was given. */
  manifest?:string;
  /** A conversation about a note that shows diagrams. `open`: the diagrams the model may open with Read this turn (D<n>, the diagram's name in the assets folder, the note's title), as the review showed them; the server
@@ -80,7 +80,6 @@ export class ChatRuntime {
  private states=new Map<string,State>();private reviews=new Map<string,Frozen>();private dontAsk=false;private jobs=new Set<Promise<void>>();private closed=false;
  private extras?:ExtrasFor;private sessions:ContextModule[];private ephemeral=new Map<string,ChatMessage[]>();private harness?:ChatHarness;
  /** What each conversation already holds (its last prompt plus reply, in tokens): the next turn re-reads it from the CLI's cache, so it counts at the cache weight. */
- private replay=new Map<string,number>();
  /** The saved pictures of the note's diagrams. Absent: no diagram is ever opened by a conversation. */
  private images?:DiagramImageStore;
  private normal?:NormalChat;
@@ -89,7 +88,7 @@ export class ChatRuntime {
 
  constructor(store:Store,ink:InkStore,chats:ChatStore,provider?:Provider,sessions?:ContextModule[],extras?:ExtrasFor,harness?:ChatHarness,images?:DiagramImageStore,normal?:NormalChat,
   imageInput?:{store:ImageStore;delivery?:ChatImageDelivery},codexSkills?:CodexSkillConsent){this.codexSkills=codexSkills;this.imageInput=imageInput;this.normal=normal;this.images=images;this.harness=harness;this.extras=extras;this.store=store;this.ink=ink;this.chats=chats;this.provider=provider;this.ledger=new LedgerStore(store.rootReal);this.sessions=sessions??sessionModules({project:path.dirname(store.rootReal)});}
- private imageUnavailable(detail:string){return new ChatError('disabled',undefined,{ruleId:'image_input_unavailable',nodeId:'provider_contracts',detail});}
+ private imageUnavailable(detail:string){return new ChatError('disabled',{ruleId:'image_input_unavailable',nodeId:'provider_contracts',detail});}
  private async imageEligibility(provider:NormalAnswerer,model:string|null,snapshot?:RequestSettingsSnapshot):Promise<ImageAvailability>{
   if(provider==='kiro')return imageDeliveryStatus(provider,undefined,model);
   if(!this.imageInput||this.imageInput.delivery){
@@ -107,22 +106,22 @@ export class ChatRuntime {
   return this.imageEligibility(id,selected?.selection?.model??null,snapshot);
  }
  memoryMessages(note:string){return structuredClone(this.ephemeral.get(note)??[]);}
- /** The counters of one chat: a note's one-off chat (keyed by the note) or a named conversation (keyed by its id), which owns its budget, hourly cap and calls whichever note is open.
-  *  A conversation starts with the budget and cap its note's chat has at that moment. Each kind has its own limit on how many are kept. */
+ /** The counters of one chat: a note's one-off chat (keyed by the note) or a named conversation (keyed by its id), which owns its hourly cap and calls whichever note is open.
+  *  A conversation starts with the hourly cap its note's chat has at that moment. Each kind has its own limit on how many are kept. */
  private state(note:string,session?:string){
   const key=session?'session:'+session:note;let s=this.states.get(key);
   if(!s){
    if([...this.states.values()].filter(x=>!!x.usage.session===!!session).length>=50)throw new ChatError('busy');
    const parent=session?this.states.get(note)?.usage:undefined;
-   s={history:[],omittedPairs:0,serial:0,calls:[],running:false,usage:{note,...(session?{session}:{}),calls:0,input:0,cached:0,output:0,unreportedCalls:0,spent:0,estimated:0,reserved:0,tokenBudget:parent?.tokenBudget??CHAT_LIMITS.tokenBudget,rollingRequestCap:parent?.rollingRequestCap??CHAT_LIMITS.rollingRequestCap,windowMinutes:CHAT_LIMITS.windowMinutes}};
+   s={history:[],omittedPairs:0,serial:0,calls:[],running:false,usage:{note,...(session?{session}:{}),calls:0,input:0,cached:0,output:0,unreportedCalls:0,rollingRequestCap:parent?.rollingRequestCap??CHAT_LIMITS.rollingRequestCap,windowMinutes:CHAT_LIMITS.windowMinutes}};
    this.states.set(key,s);
   }
   return s;
  }
  usage(){return [...this.states.values()].map(s=>structuredClone(s.usage));}
- async settings(note:string,input:{tokenBudget:number;rollingRequestCap:number},session?:string){
-  await this.store.read(note);if(!Number.isSafeInteger(input.tokenBudget)||input.tokenBudget<1000||input.tokenBudget>1000000||!Number.isSafeInteger(input.rollingRequestCap)||input.rollingRequestCap<1||input.rollingRequestCap>60)throw new ChatError('invalid_chat');
-  const s=this.state(note,session);s.usage.tokenBudget=input.tokenBudget;s.usage.rollingRequestCap=input.rollingRequestCap;return {...s.usage};
+ async settings(note:string,input:{rollingRequestCap:number},session?:string){
+  await this.store.read(note);if(!Number.isSafeInteger(input.rollingRequestCap)||input.rollingRequestCap<1||input.rollingRequestCap>60)throw new ChatError('invalid_chat');
+  const s=this.state(note,session);s.usage.rollingRequestCap=input.rollingRequestCap;return {...s.usage};
  }
  async modules(note:string,includeSessions=false,otherProjects=false){await this.store.read(note);return Promise.all([...contextModules(this.store,this.ink,note),...(includeSessions?this.sessions:[])].map(async m=>{try{return {id:m.id,label:m.label,entries:await m.list({otherProjects})};}catch{return {id:m.id,label:m.label,entries:[],notice:SESSION_NOTICES.format};}}));}
  async sessionPreview(note:string,context:ContextChoice[]){
@@ -131,12 +130,12 @@ export class ChatRuntime {
    for(const id of c.ids)await appendLedger(this.ledger,{id:randomUUID(),inkId:'chat-'+hash(note),requestId:'session-preview',note,event:'context_read',moduleId:module.id,sourceHash:hash(id),at:new Date().toISOString()});
    try{sources.push(...await module.read(c.ids,{maxSources:CHAT_LIMITS.sources-sources.length,maxCharacters:CHAT_LIMITS.otherCharacters-sources.reduce((n,s)=>n+s.text.length,0)}));}catch(e){throw new ChatError(e instanceof Error&&e.message===SESSION_NOTICES.limit?'session_limit':e instanceof Error&&e.message===SESSION_NOTICES.selection?'session_selection':'session_format');}
   }
-  return {sources:sources.map(s=>({id:s.id,label:s.label,text:s.text})),estimatedTokens:sources.reduce((n,s)=>n+estimateTokens(s.text),0),budget:this.state(note).usage.tokenBudget};
+  return {sources:sources.map(s=>({id:s.id,label:s.label,text:s.text})),estimatedTokens:sources.reduce((n,s)=>n+estimateTokens(s.text),0)};
  }
  async review(input:ChatInput):Promise<ChatReview>{
   if(this.closed||!input||!/^[\w-]{1,100}$/.test(input.id)||typeof input.question!=='string'||!input.question.trim()||input.question.length>CHAT_LIMITS.questionCharacters||typeof input.path!=='string'||input.selection!==undefined&&(typeof input.selection!=='string'||input.selection.length>8000)||!Array.isArray(input.context)||input.context.length>4)throw new ChatError('invalid_chat');
   const routing=await this.normal?.selection(),selected=routing?.resolveRole('normal-chat');
-  if(selected&&'available' in selected)throw new ChatError('disabled',undefined,{ruleId:selected.code,nodeId:'provider_contracts',detail:selected.reason});
+  if(selected&&'available' in selected)throw new ChatError('disabled',{ruleId:selected.code,nodeId:'provider_contracts',detail:selected.reason});
   const answerer=selected&&!('available' in selected)?selected.id:activePipelineConfig().normalAnswerer,native=answerer!=='claude'&&!!this.normal;
   if(input.imageIds!==undefined&&(!Array.isArray(input.imageIds)||input.imageIds.some(id=>typeof id!=='string')))throw new ChatError('invalid_chat');
   const withImages=!!input.imageIds?.length;
@@ -146,11 +145,11 @@ export class ChatRuntime {
    const model=selected?.selection?.model??null,support=await this.imageEligibility(answerer,model,routing);
    if(!support.available||answerer==='kiro')throw this.imageUnavailable(support.reason);
    try{imageReview=await reviewImageManifest(this.imageInput!.store,input.imageIds!,{sendId:reviewId,provider:answerer,model});}
-   catch{throw new ChatError('review_required',undefined,{ruleId:'image_review_required',nodeId:'permission_gate',detail:'A staged image could not be read. Attach it again before reviewing.'});}
+   catch{throw new ChatError('review_required',{ruleId:'image_review_required',nodeId:'permission_gate',detail:'A staged image could not be read. Attach it again before reviewing.'});}
   }
   if(answerer!=='claude'||withImages){
    const att=cleanAttachments(input.attachments);
-   if(input.context.some(c=>!['this-note','other-notes'].includes(c?.moduleId))||!att.ok||att.value.files.length||att.value.repo)throw new ChatError('invalid_chat',undefined,{ruleId:'normal-notes-only',nodeId:'provider_contracts'});
+   if(input.context.some(c=>!['this-note','other-notes'].includes(c?.moduleId))||!att.ok||att.value.files.length||att.value.repo)throw new ChatError('invalid_chat',{ruleId:'normal-notes-only',nodeId:'provider_contracts'});
   }
   // Validate target even when no context module is selected. Never implicitly send it.
   if(input.path.split('/').some(part=>part.startsWith('.')))throw new ChatError('invalid_chat');
@@ -200,7 +199,7 @@ export class ChatRuntime {
    try{await this.harness.gate.authorize({conversation:session.id,attachments:{},hasDiagrams:canOpen,diagramNote:open});} // the approval must be for the diagrams of the note this turn is about (open, validated above), not any other note's
    catch(e){if(e instanceof GateRefusal&&(e.code==='plan_required'||e.code==='grant_mismatch'))needsPlan=true;else throw e;}
   }
-  // A one-off chat counts against its note; a conversation counts against itself (budget, hourly cap, calls), whichever note is open.
+  // A one-off chat counts against its note; a conversation counts against itself (hourly cap and calls), whichever note is open.
   const s=this.state(input.path,session?.id);if(session)s.usage.label=session.label;
   // The chat node's persona always rides along; its skills only when something loaded. Fixed here, so the review shows what is sent.
   const extra=this.extras?await this.extras('chat',answerer==='codex'?{skipSkills:true}:undefined):null;
@@ -238,64 +237,71 @@ export class ChatRuntime {
    if(carriedHistory){const i=sessionText.addendum.lastIndexOf(CHAT_HARD_RULES);sessionText.addendum=i>=0?sessionText.addendum.slice(0,i)+carriedHistory+'\n\n'+sessionText.addendum.slice(i):sessionText.addendum+'\n\n'+carriedHistory;}
   }
   const sent=sessionText?estimateTokens(sessionText.addendum+turnMessage(manifest,request.question)):estimateTokens(JSON.stringify(packet));
-  // The next message's cost, the same number the review shows and the gate uses: what is sent now in full, the conversation already in a session at the cache weight, room for the reply.
-  const estimate=nextTurnEstimate(sent,!native&&session?this.replay.get(session.id)??0:0).total;
   const privateContext=!!s.privateContext||sources.some(x=>x.ephemeral);
-  const budget={spent:s.usage.spent,next:estimate,budget:s.usage.tokenBudget};
-  const review:ChatReview={reviewId,requestId:input.id,path:input.path,question:request.question,selection:request.selection,sources:sources.map(x=>({id:x.id,label:x.label,text:x.text,characters:x.text.length,estimatedTokens:estimateTokens(x.text)})),historyPairs:history.length,omittedPairs:session?0:s.omittedPairs+sameMode.length-history.length,...(otherModePairs&&!session?{otherModePairs}:{}),instruction:sessionText?.instruction??packet.instruction,history:structuredClone(packet.data.turns),estimatedTokens:estimate,budget,requiresConfirmation:withImages||privateContext||!!skills?.key||!this.dontAsk,...(skills?.key?{codexSkills:skills.skills}:{}),...(imageReview?{images:imageReview}:{})};
+  const review:ChatReview={reviewId,requestId:input.id,path:input.path,question:request.question,selection:request.selection,sources:sources.map(x=>({id:x.id,label:x.label,text:x.text,characters:x.text.length,estimatedTokens:estimateTokens(x.text)})),historyPairs:history.length,omittedPairs:session?0:s.omittedPairs+sameMode.length-history.length,...(otherModePairs&&!session?{otherModePairs}:{}),instruction:sessionText?.instruction??packet.instruction,history:structuredClone(packet.data.turns),estimatedTokens:sent,requiresConfirmation:withImages||privateContext||!!skills?.key||!this.dontAsk,...(skills?.key?{codexSkills:skills.skills}:{}),...(imageReview?{images:imageReview}:{})};
   review.provider=answerer;if(selected&&!('available' in selected))review.modelSettings=selected.selection??{model:null,effort:null};if(!native&&!session&&this.provider?.demo===true)review.demo=true;
   if(switching)review.continuityNotice='Provider, model or effort changed. A fresh CLI context will be used; only the reviewed app-kept history is carried over.';
   if(carriedHistory!==undefined)review.carriedHistory=carriedHistory;
   if(answerer!=='codex'&&extra?.review)review.skills=extra.review;
   if(privateContext)review.ephemeral=true;
   if(session)review.session={id:session.id,label:session.label,turns:session.turns};
-  if(native&&session){const plan=await this.normal!.plan(session.id,answerer,request.question,routing);review.normalPlan=plan.input;profile='notes';needsPlan=plan.needsApproval;
-   if(imageReview&&plan.cap.unit==='tokens')budget.next=Math.max(budget.next,plan.cap.amount);
+  if(native&&session){const plan=await this.normal!.plan(session.id,answerer,routing);review.normalPlan=plan.input;profile='notes';needsPlan=plan.needsApproval;
   }
   if(profile){review.profile=profile;if(needsPlan)review.needsPlan=true;}
   if(excluded.length)review.excluded=excluded;
   review.manifest=manifest;if(editor)review.editor=editor;
-  if(canOpen){review.diagrams=prepared.open.map(o=>({n:o.ref.n,title:redact(o.ref.title)}));review.diagramCapUsd=activePipelineConfig().diagram.turnCapUsd;}
+  if(canOpen){review.diagrams=prepared.open.map(o=>({n:o.ref.n,title:redact(o.ref.title)}));}
   if(prepared.withheld.length)review.diagramsWithheld=prepared.withheld.map(w=>({n:w.ref.n,title:redact(w.ref.title),why:WITHHELD_WORDS[w.reason]}));
   for(const [id,r] of this.reviews)if(Date.now()-r.created>600000)this.reviews.delete(id);
   if(this.reviews.size>=20)throw new ChatError('busy');
-  this.reviews.set(review.reviewId,{routing,answerer,skillKey:skills?.key,review:structuredClone(review),request:structuredClone(request),skillNames:answerer==='codex'?[]:extra?.names??[],created:Date.now(),serial:s.serial,reservation:budget.next,...(profile?{profile}:{}),...(privateContext?{privateContext:true as const}:{}),...(session&&(native||withImages)?{session:{id:session.id}}:{}),...(session&&sessionText?{session:{id:session.id},addendum:sessionText.addendum,manifest}:{}),...(diagramRefs.length?{diagrams:{open:prepared.open.map(o=>({n:o.ref.n,asset:o.ref.asset,title:o.ref.title})),note:open,all:diagramRefs.map(d=>({n:d.n,asset:d.asset})),earlier:[...earlier],withheld:prepared.withheld.map(w=>({n:w.ref.n,title:redact(w.ref.title).slice(0,80),why:WITHHELD_WORDS[w.reason]}))}}:{})});
+  this.reviews.set(review.reviewId,{routing,answerer,skillKey:skills?.key,review:structuredClone(review),request:structuredClone(request),skillNames:answerer==='codex'?[]:extra?.names??[],created:Date.now(),serial:s.serial,...(profile?{profile}:{}),...(privateContext?{privateContext:true as const}:{}),...(session&&(native||withImages)?{session:{id:session.id}}:{}),...(session&&sessionText?{session:{id:session.id},addendum:sessionText.addendum,manifest}:{}),...(diagramRefs.length?{diagrams:{open:prepared.open.map(o=>({n:o.ref.n,asset:o.ref.asset,title:o.ref.title})),note:open,all:diagramRefs.map(d=>({n:d.n,asset:d.asset})),earlier:[...earlier],withheld:prepared.withheld.map(w=>({n:w.ref.n,title:redact(w.ref.title).slice(0,80),why:WITHHELD_WORDS[w.reason]}))}}:{})});
   return review;
  }
- private staleSkills(){return new ChatError('stale_review',undefined,{ruleId:'skill_review_changed',nodeId:'permission_gate',detail:'The approved Codex skills changed. Review again before sending.'});}
+ private staleSkills(){return new ChatError('stale_review',{ruleId:'skill_review_changed',nodeId:'permission_gate',detail:'The approved Codex skills changed. Review again before sending.'});}
  private async assertSkills(key:string|undefined){
   if(key!==undefined)await this.codexSkills!.matchReview('normal-chat',key).catch(()=>{throw this.staleSkills();});
+ }
+ private async currentReview(frozen:Frozen){
+  const current=await this.normal?.selection();
+  if(frozen.routing&&current?.currentContextKey&&frozen.routing.contextKey('normal-chat')!==await current.currentContextKey('normal-chat'))throw new ChatError('stale_review',{ruleId:'stale_review',nodeId:'permission_gate'});
+  if(frozen.routing? !current||frozen.routing.contextKey('normal-chat')!==current.contextKey('normal-chat'):frozen.answerer!==activePipelineConfig().normalAnswerer)throw new ChatError('stale_review',{ruleId:'stale_review',nodeId:'permission_gate'});
+  const selected=current?.resolveRole('normal-chat');
+  if(selected&&'available' in selected)throw new ChatError('disabled',{ruleId:selected.code,nodeId:'provider_contracts',detail:selected.reason});
+  if(this.closed||Date.now()-frozen.created>600000)throw new ChatError('stale_review');
+  return {current,selected};
+ }
+ async approveProvider(input:{reviewId:string;hash:string}|null){
+  if(typeof input?.reviewId!=='string'||typeof input.hash!=='string')throw new ChatError('invalid_chat');
+  const frozen=this.reviews.get(input.reviewId);
+  if(!frozen?.review.normalPlan||!this.normal)throw new ChatError('review_required');
+  const {current}=await this.currentReview(frozen);
+  const {review,serial}=frozen,plan=frozen.review.normalPlan;
+  if(input.hash!==plan.hash||this.reviews.get(input.reviewId)!==frozen||this.state(review.path,frozen.session?.id).serial!==serial||
+    !await this.normal.approve(plan,current))throw new ChatError('stale_review');
+  return {approved:true};
  }
  async send(input:{reviewId:string;confirmed?:boolean;dontAskAgain?:boolean;confirmImages?:boolean;confirmSkills?:boolean;imageIds?:readonly string[]},emit:(e:ChatEvent)=>void,signal?:AbortSignal):Promise<void>{
   const frozen=this.reviews.get(input.reviewId);if(!frozen)throw new ChatError('review_required');
   if(input.imageIds!==undefined&&!Array.isArray(input.imageIds))throw new ChatError('invalid_chat');
   if(!frozen.review.images&&(input.confirmImages===true||input.imageIds?.length))throw new ChatError('review_required');
-  const current=await this.normal?.selection();
-  if(frozen.routing&&current?.currentContextKey&&frozen.routing.contextKey('normal-chat')!==await current.currentContextKey('normal-chat'))throw new ChatError('stale_review',undefined,{ruleId:'stale_review',nodeId:'permission_gate'});
-  if(frozen.routing? !current||frozen.routing.contextKey('normal-chat')!==current.contextKey('normal-chat'):frozen.answerer!==activePipelineConfig().normalAnswerer)throw new ChatError('stale_review',undefined,{ruleId:'stale_review',nodeId:'permission_gate'});
-  const selected=current?.resolveRole('normal-chat');
-  if(selected&&'available' in selected)throw new ChatError('disabled',undefined,{ruleId:selected.code,nodeId:'provider_contracts',detail:selected.reason});
-  if(this.closed||Date.now()-frozen.created>600000)throw new ChatError('stale_review');
+  const {current,selected}=await this.currentReview(frozen);
   if(frozen.review.requiresConfirmation&&input.confirmed!==true)throw new ChatError('review_required');
-  if(frozen.skillKey&&input.confirmSkills!==true)throw new ChatError('review_required',undefined,{ruleId:'skill_confirmation',nodeId:'permission_gate',detail:CONFIRM_CODEX_SKILLS});
+  if(frozen.skillKey&&input.confirmSkills!==true)throw new ChatError('review_required',{ruleId:'skill_confirmation',nodeId:'permission_gate',detail:CONFIRM_CODEX_SKILLS});
   await this.assertSkills(frozen.skillKey);
   const {review,request}=frozen,s=this.state(review.path,frozen.session?.id);
   if(s.serial!==frozen.serial)throw new ChatError('stale_review');
   if(s.running||[...this.states.values()].filter(x=>x.running).length>=2)throw new ChatError('busy');
   const answerer=frozen.answerer,native=answerer!=='claude';
-  if(native&&(!this.normal||!review.normalPlan))throw new ChatError('disabled',undefined,{ruleId:'provider-unavailable',nodeId:'provider_contracts'});
+  if(native&&(!this.normal||!review.normalPlan))throw new ChatError('disabled',{ruleId:'provider-unavailable',nodeId:'provider_contracts'});
   if(!native&&(!this.provider||this.provider.name!=='claude'))throw new ChatError('disabled');
-  if(native&&!await this.normal!.authorized(review.normalPlan!,frozen.routing))throw new ChatError('plan_required',undefined,{ruleId:'plan_required',nodeId:'permission_gate'});
+  if(native&&!await this.normal!.authorized(review.normalPlan!,frozen.routing))throw new ChatError('plan_required',{ruleId:'plan_required',nodeId:'permission_gate'});
   // The server decides what this conversation may do, again at send: a turn that needs more than the conversation was approved for is refused here, whatever the page showed or claimed.
-  let authorized:Authorized|undefined;
   if(!native&&frozen.session&&this.harness?.gate){
-   try{authorized=await this.harness.gate.authorize({conversation:frozen.session.id,attachments:{},hasDiagrams:!!frozen.diagrams?.open.length,...(frozen.diagrams?{diagramNote:frozen.diagrams.note}:{})});}
+   try{await this.harness.gate.authorize({conversation:frozen.session.id,attachments:{},hasDiagrams:!!frozen.diagrams?.open.length,...(frozen.diagrams?{diagramNote:frozen.diagrams.note}:{})});}
    catch(e){if(e instanceof GateRefusal)throw new ChatError(e.code==='grant_mismatch'?'grant_mismatch':'plan_required');throw e;}
-   frozen.capUsd=Math.min(authorized.grant.budgetUsd,activePipelineConfig().diagram.turnCapUsd); // a diagram turn never gets a larger cap than it always had
   }
   s.calls=s.calls.filter(at=>Date.now()-at<3600000);
   if(s.calls.length>=s.usage.rollingRequestCap)throw new ChatError('hourly_cap');
-  if(s.usage.spent+frozen.reservation>s.usage.tokenBudget)throw new ChatError('budget_reached',{spent:s.usage.spent,next:frozen.reservation,budget:s.usage.tokenBudget});
   if([...(await this.chats.read(review.path)).messages,...this.memoryMessages(review.path)].some(m=>m.id===request.id))throw new ChatError('invalid_chat');
   let approvedImages:Awaited<ReturnType<typeof confirmImageManifest>>|undefined;
   let imageInput:ImageDeliveryInput|undefined;
@@ -304,21 +310,21 @@ export class ChatRuntime {
    const model=selected?.selection?.model??null,support=await this.imageEligibility(answerer,model,current);
    if(!support.available||answerer==='kiro')throw this.imageUnavailable(support.reason);
    try{approvedImages=await confirmImageManifest(this.imageInput!.store,review.images,{sendId:review.reviewId,provider:answerer,model},{confirmImages:input.confirmImages,imageIds:input.imageIds??[]});}
-   catch{throw new ChatError('review_required',undefined,{ruleId:'image_review_required',nodeId:'permission_gate',detail:'Confirm the current images, or attach and review them again if they changed.'});}
+   catch{throw new ChatError('review_required',{ruleId:'image_review_required',nodeId:'permission_gate',detail:'Confirm the current images, or attach and review them again if they changed.'});}
    if(!this.imageInput!.delivery){
     if(!version)throw this.imageUnavailable('image delivery not verified yet');
     imageInput={approved:approvedImages,storage:this.imageInput!.store,version};
    }
   }
-  // Reserve synchronously before availability/provider awaits; two requests cannot overspend one chat.
+  // Claim the chat synchronously before starting the provider.
   if(s.running||s.serial!==frozen.serial)throw new ChatError('busy');
   if(approvedImages)frozen.confirmedImages=approvedImages.manifest;
-  s.running=true;s.serial++;s.usage.reserved=frozen.reservation;this.reviews.delete(input.reviewId);
+  s.running=true;s.serial++;this.reviews.delete(input.reviewId);
   const controller=new AbortController();s.controller=controller;s.abortCause=undefined;
   // Every stop goes through this controller, so one place records why. The caller's signal carries its own reason (the page went away, a stream limit).
   const abort=()=>{const why=signal?.reason;s.abortCause??=isAbortCause(why)?why:undefined;controller.abort();};signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
   let resolve!:()=>void;const done=new Promise<void>(r=>{resolve=r;});this.jobs.add(done);
-  let called=false,charged=false,stage:'run'|'save'='run';const facts:TurnFacts={costUsd:null,reads:[],misses:[]};
+  let called=false,reported=false,stage:'run'|'save'='run';const facts:TurnFacts={costUsd:null,reads:[],misses:[]};
   try{
    if(!native){const available=await this.provider!.checkAvailability();if(!available.available||available.textStreaming===false)throw new ChatError('disabled');}
    if(this.normal&&frozen.session&&!approvedImages)frozen.normalReset=await this.normal.index.selectNormalAnswerer(frozen.session.id,answerer,frozen.routing?.contextKey('normal-chat'),!frozen.routing||!('selection' in frozen.routing.resolveRole('normal-chat')));
@@ -334,37 +340,34 @@ export class ChatRuntime {
    if(input.dontAskAgain===true&&!frozen.privateContext&&!approvedImages&&!frozen.skillKey)this.dontAsk=true;
    if(frozen.privateContext)s.privateContext=true;
    s.calls.push(Date.now());s.usage.calls++;called=true;emit({type:'start',id:request.id,...(frozen.profile?{profile:frozen.profile}:{})});
-   let json='';const outputRoom=s.usage.tokenBudget-s.usage.spent-(frozen.reservation-activePipelineConfig().estimates.replyAllowance),gate=new StreamGate({instruction:review.instruction});
+   let json='';const gate=new StreamGate({instruction:review.instruction});
    const onTextDelta=(text:string)=>{
     if(controller.signal.aborted)return; // stopped: the CLI is being ended, nothing more is taken
     json+=text;if(json.length>100000)throw new ProviderError('output_limit');
-    if(estimateTokens(json)>outputRoom){s.abortCause??='budget_gate';controller.abort();return;} // the reply no longer fits the budget: end the CLI; the partial reply is never kept
     // Only what the output gate lets through reaches the page. The final, validated message replaces it.
     const delta=gate.push(text);if(delta&&!frozen.confirmedImages)emit({type:'delta',id:request.id,text:delta,provisional:true});
    };
    let nativeResult:TurnResult|undefined;
    if(native&&(!approvedImages||imageInput)){
     nativeResult=await this.normal!.run(request,review.normalPlan!,controller.signal,onTextDelta,frozen.routing,imageInput);
-    await appendLedger(this.ledger,{id:randomUUID(),inkId:frozen.session!.id,requestId:request.id,note:review.path,event:'council_turn',at:new Date().toISOString(),council:{provider:answerer,status:nativeResult.status,usage:nativeResult.usage,durationMs:Math.round(nativeResult.durationMs),...(nativeResult.overCap?{overCap:true}:{}),...(nativeResult.blockedAttempts?{blockedAttempts:nativeResult.blockedAttempts}:{})}});
+    await appendLedger(this.ledger,{id:randomUUID(),inkId:frozen.session!.id,requestId:request.id,note:review.path,event:'council_turn',at:new Date().toISOString(),council:{provider:answerer,status:nativeResult.status,usage:nativeResult.usage,durationMs:Math.round(nativeResult.durationMs),...(nativeResult.blockedAttempts?{blockedAttempts:nativeResult.blockedAttempts}:{})}});
+    reported=nativeResult.usage.length>0;
     s.usage.nativeUsage??=[];
     for(const u of nativeResult.usage){const have=s.usage.nativeUsage.find(x=>x.provider===answerer&&x.unit===u.unit&&x.afterTurn===u.afterTurn);if(have)have.amount+=u.amount;else s.usage.nativeUsage.push({provider:answerer,...u});}
-    const tokens=nativeResult.usage.filter(u=>u.unit==='tokens');
-    if(tokens.length){s.usage.spent+=tokens.reduce((n,u)=>n+u.amount,0);charged=true;} // Actual total tokens, without inventing an input/output split.
     if(controller.signal.aborted)throw new ChatError('cancelled');
-    if(nativeResult.status!=='ok')throw new ChatError(nativeResult.status==='unavailable'?'disabled':'provider_failed',undefined,{ruleId:nativeResult.status==='unavailable'?'provider-unavailable':nativeResult.status==='refused'?'provider-refused':nativeResult.status==='timeout'?'provider-timeout':'provider-error',nodeId:'provider_contracts',detail:imageInput?'Codex could not complete the image send.':`${answerer}: ${safeName(nativeResult.code)}`});
+    if(nativeResult.status!=='ok')throw new ChatError(nativeResult.status==='unavailable'?'disabled':'provider_failed',{ruleId:nativeResult.status==='unavailable'?'provider-unavailable':nativeResult.status==='refused'?'provider-refused':nativeResult.status==='timeout'?'provider-timeout':'provider-error',nodeId:'provider_contracts',detail:imageInput?'Codex could not complete the image send.':`${answerer}: ${safeName(nativeResult.code)}`});
    }
    const fixtureDelivery=this.imageInput?.delivery;
    const reply:ProductResult=approvedImages&&fixtureDelivery?await fixtureDelivery.send({request,selection:review.modelSettings!,approved:approvedImages},controller.signal):
     nativeResult?{id:request.id,provider:answerer,model:nativeResult.model??null,answer:nativeResult.answer,claims:[],usage:null,rawReply:true}:frozen.session&&!imageInput?await this.sessionTurn(frozen,request,controller.signal,onTextDelta,facts,emit):await this.provider!.invoke(request,{signal:controller.signal,onTextDelta,...(review.modelSettings?{selection:review.modelSettings}:{}),...(imageInput?{imageInput}:{})});
    const result:ProductResult={...reply,answer:dropManifestEcho(reply.answer)}; // the editor line is the app's, never part of a reply, in a conversation or a one-off chat
    if(controller.signal.aborted)throw new ChatError('cancelled');
-   if(result.usage){for(const n of Object.values(result.usage))if(typeof n!=='number'||!Number.isFinite(n)||n<0)throw new ChatError('validation',undefined,usageFault(result.usage));
+   if(result.usage){for(const n of Object.values(result.usage))if(typeof n!=='number'||!Number.isFinite(n)||n<0)throw new ChatError('validation',usageFault(result.usage));
     s.usage.input+=result.usage.inputTokens;s.usage.cached+=result.usage.cachedTokens??0;s.usage.output+=result.usage.outputTokens;
-    s.usage.spent+=budgetTokens(result.usage); // cache reads count at a reduced weight
-    if(frozen.session&&!approvedImages)this.rememberReplay(frozen.session.id,result.usage.inputTokens+(result.usage.cachedTokens??0)+result.usage.outputTokens);
-   }else if(!charged){s.usage.spent+=frozen.reservation;s.usage.estimated=(s.usage.estimated??0)+frozen.reservation;s.usage.unreportedCalls++;}charged=true;
+    reported=true;
+   }
    // Enforce exact keys for fake/adapted providers too; never accept owned fields or aliases.
-   if(!Array.isArray(result.claims)||result.claims.some(c=>!c||typeof c!=='object'||Object.keys(c).sort().join()!=='quote,sourceId')||Object.keys(result).some(k=>!['id','provider','model','answer','claims','usage','rawReply','costUsd'].includes(k))||(Object.hasOwn(result,'costUsd')&&!(typeof result.costUsd==='number'&&Number.isFinite(result.costUsd)&&result.costUsd>=0)))throw new ChatError('validation',undefined,resultFault(result)); // costUsd is the CLI's own dollar figure (optional): a finite number of 0 or more, nothing else
+   if(!Array.isArray(result.claims)||result.claims.some(c=>!c||typeof c!=='object'||Object.keys(c).sort().join()!=='quote,sourceId')||Object.keys(result).some(k=>!['id','provider','model','answer','claims','usage','rawReply','costUsd'].includes(k))||(Object.hasOwn(result,'costUsd')&&!(typeof result.costUsd==='number'&&Number.isFinite(result.costUsd)&&result.costUsd>=0)))throw new ChatError('validation',resultFault(result)); // costUsd is the CLI's own dollar figure (optional): a finite number of 0 or more, nothing else
    if(approvedImages&&result.costUsd!==undefined)facts.costUsd=result.costUsd;
    // The output gate's final part: the body, each claim checked on its own, and whether the citations need attention.
    // A claim about a diagram's picture is accepted only for a diagram this conversation's stream shows a Read of: one opened in this turn, or in an earlier reply of the conversation (saved with it).
@@ -377,30 +380,30 @@ export class ChatRuntime {
     finished=finishReply({text:result.answer,legacy:result.rawReply!==true,claims:result.claims},{note:request.note,selection:request.selection,decisions:request.decisions,...(claimable.length?{diagrams:claimable}:{}),...(imageTurn?{imageTurn}:{})},hash,redact);
    }
    catch(error){const shape:Record<string,string>={'Invalid answer shape.':'the reply was JSON with the wrong fields','Invalid answer formatting.':'the reply looked like JSON but was incomplete or malformed'};
-    if(error instanceof InvalidImageReference)throw new ChatError('validation',undefined,{ruleId:'validation',nodeId:'provider_contracts',detail:error.message});
+    if(error instanceof InvalidImageReference)throw new ChatError('validation',{ruleId:'validation',nodeId:'provider_contracts',detail:error.message});
     const failure=new ProviderError('invalid_response');failure.reason={kind:'unparseable',detail:error instanceof Error&&shape[error.message]?shape[error.message]:'the reply could not be read'};throw failure;}
    const validated=validateProductResult({...result,answer:finished.body,claims:[]},request.id,request,redact,hash,answerer);
-   const message:ChatMessage={id:request.id,role:'assistant',body:validated.body,at:new Date().toISOString(),provider:answerer,model:validated.model,...(nativeResult?{nativeUsage:nativeResult.usage,...(nativeResult.overCap?{overCap:true as const,warning:nativeResult.warning}:{} )}:{}),evidence:finished.claims.flatMap(c=>c.status==='found'&&c.source!=='file'&&c.sourceHash?[{sourceId:c.sourceId,sourceHash:c.sourceHash,quote:c.quote}]:[]),usage:result.usage,insertionBlocked:!!s.privateContext||secretKinds(result.answer).length>0||secretKinds(validated.body).length>0,
+   const message:ChatMessage={id:request.id,role:'assistant',body:validated.body,at:new Date().toISOString(),provider:answerer,model:validated.model,...(nativeResult?{nativeUsage:nativeResult.usage}:{}),evidence:finished.claims.flatMap(c=>c.status==='found'&&c.source!=='file'&&c.sourceHash?[{sourceId:c.sourceId,sourceHash:c.sourceHash,quote:c.quote}]:[]),usage:result.usage,insertionBlocked:!!s.privateContext||secretKinds(result.answer).length>0||secretKinds(validated.body).length>0,
    claims:finished.claims,...(finished.noCitation?{noCitation:finished.noCitation}:{}),...(finished.citation?{citation:finished.citation}:{}),...(request.persona?{persona:request.persona,contract:checkContract(request.persona,validated.body)}:{}),...(gate.echo||echoes(validated.body,review.instruction)?{echo:true as const}:{}),...(frozen.skillNames.length?{skills:frozen.skillNames}:{}),...(frozen.session?{session:frozen.session.id}:{}),...(facts.reads.length?{diagramReads:facts.reads}:{}),...(facts.misses.length?{diagramMisses:facts.misses}:{}),...(facts.costUsd!==null?{costUsd:facts.costUsd}:{}),...(review.editor&&review.editor.path!==review.path?{askedOn:review.editor.path}:{}),...(s.privateContext?{ephemeral:true as const}:{})};
    if(finished.imageInterpretation){message.imageInterpretation=true;message.ephemeral=true;message.insertionBlocked=true;message.sentImages=sentImages;}
    stage='save'; // from here on, a failure is about saving the reply
    let persistence:'memory'|'private';
-   if(s.privateContext||finished.imageInterpretation){const messages=this.ephemeral.get(review.path)??[];if(messages.length>=200)throw new ChatError('budget_reached');messages.push(message);this.ephemeral.set(review.path,messages);persistence='memory';}
+   if(s.privateContext||finished.imageInterpretation){const messages=this.ephemeral.get(review.path)??[];if(messages.length>=200)throw new ChatError('temporary_reply_limit');messages.push(message);this.ephemeral.set(review.path,messages);persistence='memory';}
    else persistence=await this.chats.append(review.path,message);
    if(native&&frozen.session&&!finished.imageInterpretation){await this.normal!.questions.add(frozen.session.id,request.id,request.question);await this.normal!.index.touch(frozen.session.id);}
    await this.audit(review.path,request.id,'chat_completed');
    if(!frozen.session&&!finished.imageInterpretation)s.history.push({id:request.id,user:request.question,assistant:message.body,...(request.persona?{persona:request.persona}:{})}); // a session keeps its own
    while(s.history.length>4||s.history.reduce((n,p)=>n+p.user.length+p.assistant.length,0)>4000){s.history.shift();s.omittedPairs++;}
-   emit({type:'complete',id:request.id,message,persistence,usage:{...s.usage,reserved:0}});
+   if(!reported)s.usage.unreportedCalls++;
+   emit({type:'complete',id:request.id,message,persistence,usage:{...s.usage}});
   }catch(e){
-   const budgetNow:BudgetDetail={spent:s.usage.spent,next:frozen.reservation,budget:s.usage.tokenBudget};
-   if(called&&!charged){s.usage.spent+=frozen.reservation;s.usage.estimated=(s.usage.estimated??0)+frozen.reservation;s.usage.unreportedCalls++;}
+   if(called&&!reported)s.usage.unreportedCalls++;
    const cause=controller.signal.aborted?s.abortCause:undefined;
-   const code:ChatErrorCode=cause==='budget_gate'?'budget_reached':e instanceof ChatError?e.code:e instanceof ProductValidationError?'validation':e instanceof ProviderError&&e.code==='cancelled'?'cancelled':e instanceof ProviderError?'provider_failed':stage==='save'?'persistence':'internal';
+   const code:ChatErrorCode=e instanceof ChatError?e.code:e instanceof ProductValidationError?'validation':e instanceof ProviderError&&e.code==='cancelled'?'cancelled':e instanceof ProviderError?'provider_failed':stage==='save'?'persistence':'internal';
    await this.audit(review.path,request.id,'chat_failed',cause);
-   const why=whyOfError(code,e,{cause,budget:e instanceof ChatError&&e.budget?e.budget:budgetNow});
-    emit({type:'error',id:request.id,code,ruleId:why.ruleId,nodeId:why.nodeId,...(why.detail?{detail:why.detail}:{}),...(e instanceof FenceStop?{fence:e.fence,...(e.costUsd!==undefined?{costUsd:e.costUsd}:{}),...(e.fence==='budget'?{capUsd:DIAGRAM_TURN_CAP_USD}:{})}:{}),...(cause&&(code==='cancelled'||code==='budget_reached')?{cause}:{}),...(code==='budget_reached'?{budget:e instanceof ChatError&&e.budget?e.budget:budgetNow}:{}),...(e instanceof ProductValidationError?{rule:e.record.rule}:{}),...(code==='provider_failed'&&e instanceof ProviderError?{reason:describeFailure(e.code,e.reason)}:{}),...(code==='internal'&&e instanceof Error&&/^[A-Za-z]{1,40}$/.test(e.name)?{errorName:e.name}:{})});
-  }finally{s.running=false;s.controller=undefined;s.usage.reserved=0;signal?.removeEventListener('abort',abort);resolve();this.jobs.delete(done);}
+   const why=whyOfError(code,e);
+    emit({type:'error',id:request.id,code,ruleId:why.ruleId,nodeId:why.nodeId,...(why.detail?{detail:why.detail}:{}),...(e instanceof FenceStop?{fence:e.fence}:{}),...(cause&&code==='cancelled'?{cause}:{}),...(e instanceof ProductValidationError?{rule:e.record.rule}:{}),...(code==='provider_failed'&&e instanceof ProviderError?{reason:describeFailure(e.code,e.reason)}:{}),...(code==='internal'&&e instanceof Error&&/^[A-Za-z]{1,40}$/.test(e.name)?{errorName:e.name}:{})});
+  }finally{s.running=false;s.controller=undefined;signal?.removeEventListener('abort',abort);resolve();this.jobs.delete(done);}
  }
  /** Which of a note's diagrams can be opened in a turn, and which are withheld with the reason in words. The picture must exist and be a valid PNG (the store checks signature, checksums, size and dimensions), and the
   *  diagram's text must not look like a secret. Nothing here is sent; the bytes are only held long enough to prove they are fine. */
@@ -446,9 +449,9 @@ export class ChatRuntime {
     const text=buildCarriedHistory(await h.carried(session).catch(()=>[]));
     if(text){const i=addendum.lastIndexOf(CHAT_HARD_RULES);addendum=i>=0?addendum.slice(0,i)+text+'\n\n'+addendum.slice(i):addendum+'\n\n'+text;} // the rules stay last
    }
-   if(h.gate)audits.push(appendLedger(this.ledger,{id:randomUUID(),inkId,requestId:request.id,note,event:'conversation_turn',at:at(),conv:{session:session.id,profile,files:0,notes:frozen.review.sources.filter(x=>x.id.startsWith('O')).length,repo:false,diagrams:copies?.length??0,fresh:cli.fresh,budgetUsd:frozen.capUsd??DIAGRAM_TURN_CAP_USD}}));
+   if(h.gate)audits.push(appendLedger(this.ledger,{id:randomUUID(),inkId,requestId:request.id,note,event:'conversation_turn',at:at(),conv:{session:session.id,profile,files:0,notes:frozen.review.sources.filter(x=>x.id.startsWith('O')).length,repo:false,diagrams:copies?.length??0,fresh:cli.fresh}}));
    if(session.turns===0&&h.version){const version=await h.version().catch(()=>null);if(version)audits.push(appendLedger(this.ledger,{id:randomUUID(),inkId,requestId:request.id,note,event:'cli_version',at:at(),cli:{version,session:session.id}}));}
-   const r=await h.runner.chatTurn({id:cli.id,resume:cli.resume,addendum,question:turnMessage(frozen.manifest,request.question),...(frozen.review.modelSettings?{selection:frozen.review.modelSettings}:{}),...(copies?.length?{diagrams:{copies,budgetUsd:frozen.capUsd??DIAGRAM_TURN_CAP_USD}}:{}),signal,onTextDelta,onStarted:()=>{started=true;},
+   const r=await h.runner.chatTurn({id:cli.id,resume:cli.resume,addendum,question:turnMessage(frozen.manifest,request.question),...(frozen.review.modelSettings?{selection:frozen.review.modelSettings}:{}),...(copies?.length?{diagrams:{copies}}:{}),signal,onTextDelta,onStarted:()=>{started=true;},
     onDiagramUnavailable:n=>{const w=frozen.diagrams?.withheld.find(x=>x.n===n),title=(w?.title??'').slice(0,80),why=w?.why??'not in this note';if(!facts.misses.some(x=>x.n===n))facts.misses.push({n,title,why});emit({type:'diagram_unavailable',id:request.id,n,title:w?.title??'',why});},
     onDiagramRead:copy=>{
      const ref=frozen.diagrams?.open.find(o=>o.n===copy.n);if(!ref)return;
@@ -462,7 +465,6 @@ export class ChatRuntime {
   }finally{await Promise.allSettled(audits);if(started)await h.index.touch(session.id).catch(()=>{});} // the CLI now knows this id: the next turn must resume it
  }
  private audit(note:string,id:string,event:'chat_started'|'chat_completed'|'chat_failed',cause?:AbortCause,images?:LedgerEvent['images']){return appendLedger(this.ledger,{id:randomUUID(),inkId:'chat-'+hash(note),requestId:id,note,event,at:new Date().toISOString(),...(cause?{cause}:{}),...(images?{images}:{})});}
- private rememberReplay(id:string,tokens:number){this.replay.delete(id);this.replay.set(id,tokens);while(this.replay.size>200)this.replay.delete(this.replay.keys().next().value as string);}
  /**
   * The diagrams of a note as a conversation turn about it would see them, decided here from the note, never taken from the page: `note` must be a real note of this project (a path the store accepts,
   * no hidden folder), and the same listing, picture checks and withheld reasons as the review card apply. `all` lists every diagram (a withheld one carries its reason in words), `open` the ones that can be opened.
@@ -490,7 +492,7 @@ export class ChatRuntime {
   let removed=await this.chats.removeConversation(note,session,messageIds);
   const held=this.ephemeral.get(note);
   if(held){const keep=held.filter(m=>m.session!==session&&!messageIds.has(m.id));removed+=held.length-keep.length;if(keep.length)this.ephemeral.set(note,keep);else this.ephemeral.delete(note);}
-  this.replay.delete(session);this.states.delete('session:'+session);return removed;
+  this.states.delete('session:'+session);return removed;
  }
  /** Stop: whatever is running for this note, its one-off chat or a conversation that was started on it. */
  cancel(note:string){for(const s of this.states.values())if(s.usage.note===note&&s.controller){s.abortCause??='user_stop';s.controller.abort();}}

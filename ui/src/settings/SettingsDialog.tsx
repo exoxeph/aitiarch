@@ -4,7 +4,7 @@ import type {UsageSummary} from '../../shared/usage.ts';
 import {formatCount} from '../chat/chat-model.ts';
 import {unreportedText,usd} from '../chat/investigate-usage.ts';
 import {SkillsPane} from '../skills/SkillsPane.tsx';
-import {cliNotice,tokenMeter,type Meter} from './settings-model.ts';
+import {cliNotice} from './settings-model.ts';
 import {PipelinePane} from './PipelinePane.tsx';
 import {SetupPreferences} from '../setup/SetupPreferences.tsx';
 import {SetupPane} from './SetupPane.tsx';
@@ -15,23 +15,17 @@ import {reviewBeforeSend,saveReviewBeforeSend} from '../chat/send-review.ts';
 type Tab='usage'|'setup'|'skills'|'pipeline'|'preferences'|'sending';
 const TABS:{id:Tab;label:string}[]=[{id:'usage',label:'Usage'},{id:'setup',label:'Setup'},{id:'skills',label:'Skills'},{id:'pipeline',label:'Pipeline'},{id:'sending',label:'Sending'}];
 
-function MeterBar({meter,label}:{meter:Meter;label:string}){
- return <div className="meter-row"><div className="meter" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={meter.percent} data-tone={meter.tone}><i style={{transform:`scaleX(${meter.percent/100})`}}/></div><span className="meter-label">{meter.label}</span></div>;
-}
-
-/** Live meters, refreshed every couple of seconds while this screen is open. */
+/** Usage totals, refreshed every couple of seconds while this screen is open. */
 function UsagePane(){
  const [usage,setUsage]=useState<UsageSummary|null>(null),[failed,setFailed]=useState(false);
  useEffect(()=>{let off=false;const load=async()=>{try{const u=await api.usage();if(!off){setUsage(u);setFailed(false);}}catch{if(!off)setFailed(true);}};void load();const timer=setInterval(()=>void load(),2000);return()=>{off=true;clearInterval(timer);};},[]);
  return <div className="settings-section">
   {usage?.cli&&cliNotice(usage.cli)&&<p className="settings-warn" role="status" data-notice="cli-version">{cliNotice(usage.cli)}</p>}
   {usage?.councilCli?.message&&<p className="settings-warn" role="status" data-notice="codex-version">{usage.councilCli.message}</p>}
-  <h3>Chat tokens, live</h3>
-  <p className="settings-lead">Each chat has its own budget. These bars update while this screen is open.</p>
   {failed&&<p className="settings-warn" role="status">The usage log is unavailable right now.</p>}
-  {usage&&(usage.chats?.length?<ul className="meters" aria-label="Chat token budgets">{usage.chats.map(c=><li key={c.note}><span className="meter-name">{c.note}</span><MeterBar meter={tokenMeter(c)} label={`Token budget for ${c.note}`}/><span className="meter-sub">{c.calls} {c.calls===1?'call':'calls'} · limit {c.rollingRequestCap} per {c.windowMinutes} minutes</span></li>)}</ul>:<p className="settings-lead">No chat has used tokens yet.</p>)}
-  {usage?.investigate&&<><h3>Investigate</h3><p className="settings-lead">What Investigate turns have used in this notebook, from its ledger. It is not part of any chat's token budget above; it has its own dollar cap, set on the plan card.</p><table className="usage-table" aria-label="Investigate usage"><thead><tr><th>Turns</th><th>Input</th><th>Cached</th><th>Output</th><th>Cost</th></tr></thead><tbody><tr><td>{usage.investigate.turns}</td><td>{formatCount(usage.investigate.input)}</td><td>{formatCount(usage.investigate.cached)}</td><td>{formatCount(usage.investigate.output)}</td><td>{usd(usage.investigate.costUsd)}</td></tr></tbody></table>{usage.investigate.unreportedTurns>0&&<p className="settings-lead">{unreportedText(usage.investigate)}; the totals include what was reported.</p>}</>}
- {usage&&usage.providers.length>0&&<><h3>Providers</h3><p className="settings-lead">Raw counts, as the provider reported them: Input includes cached tokens in full. The chat budgets above count cached tokens at a tenth, so these totals are larger.</p><table className="usage-table"><thead><tr><th>Provider</th><th>Calls this session</th><th>Input (raw)</th><th>Output</th></tr></thead><tbody>
+  {!!usage?.chats?.length&&<><h3>Chat usage</h3><ul>{usage.chats.map(c=><li key={(c.session??'')+'|'+c.note}>{c.session?`${c.note} · ${c.label??'conversation'}`:c.note} · {c.calls} {c.calls===1?'call':'calls'} · {formatCount(c.input)} input · {formatCount(c.cached)} cached · {formatCount(c.output)} output</li>)}</ul></>}
+  {usage?.investigate&&<><h3>Investigate</h3><p className="settings-lead">What Investigate turns have used in this notebook, from its ledger. The dollar cap is set on the Investigate plan card.</p><table className="usage-table" aria-label="Investigate usage"><thead><tr><th>Turns</th><th>Input</th><th>Cached</th><th>Output</th><th>Cost</th></tr></thead><tbody><tr><td>{usage.investigate.turns}</td><td>{formatCount(usage.investigate.input)}</td><td>{formatCount(usage.investigate.cached)}</td><td>{formatCount(usage.investigate.output)}</td><td>{usd(usage.investigate.costUsd)}</td></tr></tbody></table>{usage.investigate.unreportedTurns>0&&<p className="settings-lead">{unreportedText(usage.investigate)}; the totals include what was reported.</p>}</>}
+ {usage&&usage.providers.length>0&&<><h3>Providers</h3><p className="settings-lead">Provider-reported input includes cached tokens in full.</p><table className="usage-table"><thead><tr><th>Provider</th><th>Calls this session</th><th>Input (raw)</th><th>Output</th></tr></thead><tbody>
    {usage.providers.map(p=><tr key={p.provider}><th>{p.provider==='claude'?'Claude':'ChatGPT plan'}</th><td>{p.callsThisSession}</td><td>{formatCount(p.input+p.cached)}</td><td>{formatCount(p.output)}</td></tr>)}</tbody></table></>}
  </div>;
 }

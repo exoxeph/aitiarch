@@ -13,10 +13,10 @@ it('a normal-chat model approval cannot authorize a different Council model',asy
   const settings=defaultMachineSetup();settings.providers.codex.enabled=true;settings.roles['normal-chat']='codex';settings.providers.codex.roles['normal-chat']={model:'normal-model',effort:null};settings.providers.codex.roles.council={model:'council-model',effort:null};await saveMachineSetup(dir,settings);
   const registry=new ProviderRegistry([descriptorFromAdapter(adapter,{detect:async()=>({available:true,reason:null})})]),routing=()=>registry.snapshot(dir);
   const service=new CouncilService({...f,store:await Store.open(f.root),ink:await InkStore.open(f.root),adapters:[adapter],routing});
-  const normal=new NormalChat({index:f.index,questions:new QuestionStore(f.index.dir),council:service,adapters:[adapter],routing});
-  const n=await normal.plan(f.session.id,'codex','Synthetic?',await routing()),input={conversation:f.session.id,providers:['codex'],notes:[],question:'Synthetic?',caps:n.input.caps};
+  const normal=new NormalChat({index:f.index,questions:new QuestionStore(f.index.dir),root:f.root,adapters:[adapter],routing});
+  const n=await normal.plan(f.session.id,'codex',await routing()),input={conversation:f.session.id,providers:['codex'],notes:[],question:'Synthetic?'};
   expect(n.input.hash).not.toBe((await service.plan(input)).hash);
-  await service.approve(n.input);expect(await normal.authorized(n.input,await routing())).toBe(true);expect((await service.plan(input)).needsApproval).toBe(true);
+  expect(await normal.approve(n.input,await routing())).toBe(true);expect(await normal.authorized(n.input,await routing())).toBe(true);expect((await service.plan(input)).needsApproval).toBe(true);
  }finally{if(previous===undefined)delete process.env.AITIARCH_CONFIG_DIR;else process.env.AITIARCH_CONFIG_DIR=previous;}
 });
 it('revoking one provider removes its setting key while retaining the other approval',async()=>{

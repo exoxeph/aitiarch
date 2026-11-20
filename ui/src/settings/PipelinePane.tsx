@@ -44,7 +44,7 @@ export function PipelinePane({onOpenStudio}:{onOpenStudio?:()=>void}={}){
    </li>;})}
   </ul>
   {choice!=='claude'&&picked.why&&<p className="settings-lead pipeline-heads-up" role="status">{providerName(choice)}: {picked.why} Chat will say so until it is available.</p>}
-  {choice!=='claude'&&<p className="settings-lead">Codex and Kiro get your notes only, under a cap you approve once per conversation. They keep no session of their own.</p>}
+  {choice!=='claude'&&<p className="settings-lead">Codex and Kiro get your notes only, with your consent for each conversation. They keep no session of their own.</p>}
   {error&&<p className="settings-warn" role="alert" data-notice="pipeline-error">{error}</p>}
   {done&&<p className="settings-lead pipeline-done" role="status">{done}</p>}
   <div className="pipeline-actions">

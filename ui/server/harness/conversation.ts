@@ -1,6 +1,6 @@
 // The one decision point of a conversation: what a turn may do. The profile is derived from what the turn carries (shared/profile.ts), compared with what the
 // conversation was GRANTED on its plan card, and anything beyond the grant is refused until the card is approved again. The page never says which profile
-// it wants and never carries a cost cap: a turn gets exactly the grant's. Both engines (the tool-less / diagram chat and the Investigate service) sit behind this.
+// it wants. Investigate turns also use the spending limit of their grant. Both chat and Investigate sit behind this gate.
 import {createHash} from 'node:crypto';
 import {lstat,readFile,realpath} from 'node:fs/promises';
 import path from 'node:path';
@@ -42,7 +42,7 @@ export interface ConversationPlan {
  withheldDiagrams:{items:DiagramLine[];reason?:string}|null;
  /** The note the diagrams are of: the grant is bound to it. */
  diagramNote?:string;
- budgetUsd:number;needsApproval:boolean;
+ budgetUsd?:number;needsApproval:boolean;
  investigateSettings?:InvestigateSettings;
  /** True when earlier turns of this conversation ran at another profile: their questions and answers are carried over, not resumed. */
  carriedOver:boolean;
@@ -61,7 +61,9 @@ export interface InvestigateCarryover {text:string;pairCount:number;bytes:number
 type HistoryReader=(s:HarnessSession)=>Promise<{question:string;answer:string}[]>;
 export interface GateConfig {carried?:HistoryReader;index:SessionIndex;notebook:string;repo:()=>Promise<string|null>;investigateSettings?:()=>Promise<InvestigateSettings>;/** The notes of the project (paths), for the "@" picker. */notes?:()=>Promise<string[]>}
 export interface TurnInput {conversation:string;attachments:unknown;/** Decided by the server from the note the turn is about, never taken from the page. */hasDiagrams:boolean;/** Every diagram of that note (withheld ones carry their reason). */diagrams?:DiagramLine[];/** The note the turn is about (validated by the server to be a note of this project): diagrams are of it, and the grant is for it. */diagramNote?:string}
-export interface Authorized {session:HarnessSession;profile:Profile;need:Need;attachments:Attachments;grant:Pick<Grant,'profile'|'files'|'repo'|'diagrams'|'budgetUsd'>;files:string[];repo:string|null;investigateSettings?:InvestigateSettings;carryover?:InvestigateCarryover}
+type Scope=Pick<Grant,'profile'|'files'|'repo'|'diagrams'>;
+export type Authorized={session:HarnessSession;need:Need;attachments:Attachments;files:string[];repo:string|null;investigateSettings?:InvestigateSettings;carryover?:InvestigateCarryover}&
+ ({profile:'investigate';grant:Scope&{budgetUsd:number}}|{profile:'notes'|'diagrams';grant:Scope});
 
 export class ConversationGate {
  private o:GateConfig;readonly project:string;
@@ -126,24 +128,27 @@ export class ConversationGate {
   const s=await this.session(input.conversation),clean=cleanAttachments(input.attachments);
   if(!clean.ok)throw new GateRefusal('attachments',{message:clean.reason});
   const att=clean.value,need=needOf(att,input.hasDiagrams,input.diagramNote??''),{grant:have}=this.effective(s);
-  const budget=input.budgetUsd===undefined||input.budgetUsd===null?have?.budgetUsd??activePipelineConfig().conversation.budgetUsd:Number(input.budgetUsd);
-  if(!Number.isFinite(budget)||budget<BUDGET_MIN_USD||budget>BUDGET_MAX_USD)throw new GateRefusal('invalid_cap');
-  const cap=Math.round(budget*100)/100,files=await this.checkFiles(att.files),repo=need.profile==='investigate'?await this.o.repo():null;
+  let cap:number|undefined;
+  if(need.profile==='investigate'){
+   const budget=input.budgetUsd===undefined||input.budgetUsd===null?have?.budgetUsd??activePipelineConfig().conversation.budgetUsd:Number(input.budgetUsd);
+   if(!Number.isFinite(budget)||budget<BUDGET_MIN_USD||budget>BUDGET_MAX_USD)throw new GateRefusal('invalid_cap');
+   cap=Math.round(budget*100)/100;
+  }
+  const files=await this.checkFiles(att.files),repo=need.profile==='investigate'?await this.o.repo():null;
   if(need.profile==='investigate'&&(att.repo||att.files.length)&&!repo)throw new GateRefusal('no_repo');
   const investigateSettings=need.profile==='investigate'?await this.o.investigateSettings?.():undefined;
   const carryover=repo?await investigateCarryover(s,this.o.index.dir,repo,att.repo?undefined:files.filter(f=>f.ok).map(f=>f.path),investigateSettings?.key,this.o.carried):undefined;
   const investigateHistoryHash=carryoverHash(carryover);
-  const grant:Omit<Grant,'confirmed'>={v:1,project:this.project,session:s.id,profile:need.profile,files:files.filter(f=>f.ok).map(f=>f.path).sort(),repo:att.repo,diagrams:need.diagrams,...(need.diagrams?{diagramNote:need.diagramNote}:{}),...(investigateSettings?{investigateSettingsKey:investigateSettings.key}:{}),...(investigateHistoryHash?{investigateHistoryHash}:{}),budgetUsd:cap};
-  const sameCap=have!==null&&Math.abs(have.budgetUsd-cap)<0.0001;
+  const grant:Omit<Grant,'confirmed'>={v:1,project:this.project,session:s.id,profile:need.profile,files:files.filter(f=>f.ok).map(f=>f.path).sort(),repo:att.repo,diagrams:need.diagrams,...(need.diagrams?{diagramNote:need.diagramNote}:{}),...(investigateSettings?{investigateSettingsKey:investigateSettings.key}:{}),...(investigateHistoryHash?{investigateHistoryHash}:{}),...(cap!==undefined?{budgetUsd:cap}:{})};
   // Needs the card when the grant does not cover the need, or when the cap would change (a cap can only be raised on the card).
-  const needsApproval=!covers(have,need)||(need.profile!=='notes'&&have!==null&&!sameCap&&cap>have.budgetUsd)||!!investigateSettings&&have?.investigateSettingsKey!==investigateSettings.key
+  const needsApproval=!covers(have,need)||(cap!==undefined&&have?.budgetUsd!==undefined&&cap-have.budgetUsd>=0.0001)||!!investigateSettings&&have?.investigateSettingsKey!==investigateSettings.key
    ||investigateHistoryHash!==undefined&&have?.investigateHistoryHash!==investigateHistoryHash;
   const carriedOver=need.profile==='investigate'?!!carryover:s.turns>0&&resumePlan(s.cli,s.turns,need.profile,s.mode==='investigate'?'investigate':'notes').fresh;
   return {conversation:s.id,project:this.project,profile:need.profile,attachments:att,files,repo:repo?{path:repo}:null,
    ...(need.diagrams?{openDiagrams:(input.diagrams??[]).filter(d=>!d.why).map(d=>({n:d.n,title:d.title})),diagramNote:need.diagramNote}:{}),
    withheldDiagrams:need.profile==='investigate'&&(input.diagrams?.length??0)>0?{items:(input.diagrams??[]).map(d=>({n:d.n,title:d.title})),reason:WITHHELD_WITH_REPO}
     :need.diagrams&&(input.diagrams??[]).some(d=>d.why)?{items:(input.diagrams??[]).filter(d=>d.why).map(d=>({n:d.n,title:d.title,why:d.why}))}:null,
-   budgetUsd:cap,needsApproval,carriedOver,...(carryover?{carryover}:{}),grant,hash:grantHash(grant),...(investigateSettings?{investigateSettings}:{})};
+   ...(cap!==undefined?{budgetUsd:cap}:{}),needsApproval,carriedOver,...(carryover?{carryover}:{}),grant,hash:grantHash(grant),...(investigateSettings?{investigateSettings}:{})};
  }
 
  /** The card was approved. The page sends the hash it was shown; the server computes the plan again and grants exactly that, or nothing. */
@@ -172,8 +177,12 @@ export class ConversationGate {
    const plan=await this.plan({...input,attachments:att}).catch(()=>undefined);
    throw new GateRefusal(stale?'plan_changed':mismatch&&need.profile!=='notes'?'grant_mismatch':'plan_required',{...(plan?{plan}:{}),files});
   }
-  const used=grant??{profile:'notes' as Profile,files:[],repo:false,diagrams:false,budgetUsd:activePipelineConfig().conversation.budgetUsd};
-  return {session:s,profile:need.profile,need,attachments:att,grant:{profile:used.profile,files:used.files,repo:used.repo,diagrams:used.diagrams,budgetUsd:used.budgetUsd},files:files.map(f=>f.path),repo,...(investigateSettings?{investigateSettings}:{}),...(carryover?{carryover}:{})};
+  const used=grant??{profile:'notes' as const,files:[],repo:false,diagrams:false};
+  const scope={profile:used.profile,files:used.files,repo:used.repo,diagrams:used.diagrams};
+  const base={session:s,need,attachments:att,files:files.map(f=>f.path),repo,...(investigateSettings?{investigateSettings}:{}),...(carryover?{carryover}:{})};
+  return need.profile==='investigate'
+   ?{...base,profile:need.profile,grant:{...scope,budgetUsd:grant?.budgetUsd??activePipelineConfig().conversation.budgetUsd}}
+   :{...base,profile:need.profile,grant:scope};
  }
 }
 

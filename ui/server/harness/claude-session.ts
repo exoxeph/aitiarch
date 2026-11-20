@@ -11,7 +11,6 @@ import {validSessionId} from '../../shared/harness.ts';
 import {ClaudeChatStream} from '../providers/chat-stream.ts';
 import {ProviderError} from '../providers/index.ts';
 import {killTree,metadataOutput,spawnChatSession} from '../providers/launcher.ts';
-import {FenceStop} from './diagram-fence.ts';
 import {sweepOwnCopies,syncDiagramFolder,verifyDiagramFolder,type FolderCopy,type WantedCopy} from './diagram-folder.ts';
 import {DiagramTurnWatcher} from './diagram-watch.ts';
 import {activeTurnDirs} from './sweep.ts';
@@ -21,8 +20,8 @@ import type {ModelEffort} from '../../shared/setup.ts';
 export interface SessionRunnerConfig {command:string;prefixArgs?:string[];
  /** The project's harness folder (outside the repo). The session working folder and per-turn files live under it. */
  dir:string;model?:string;timeoutMs?:number}
-/** A turn that may open diagrams: the pictures to copy into the folder (already checked by the picture store, checked again) and the dollar cap for the turn. */
-export interface TurnDiagrams {copies:WantedCopy[];budgetUsd:number}
+/** A turn that may open diagrams: the pictures to copy into the folder (already checked by the picture store, checked again). */
+export interface TurnDiagrams {copies:WantedCopy[]}
 export interface ChatTurn {selection?:Readonly<ModelEffort>;id:string;resume:boolean;addendum:string;question:string;diagrams?:TurnDiagrams;signal?:AbortSignal;onTextDelta:(text:string)=>void;
  /** Called once the CLI has started (or resumed) the session, so a failed first turn still marks the id as taken. */
  onStarted?:()=>void;
@@ -94,7 +93,7 @@ export class ClaudeSessionRunner {
    await writeFile(file,t.addendum,{mode:0o600});
    const stream=new ClaudeChatStream(t.onTextDelta,t.onStarted);let watcher=null as DiagramTurnWatcher|null;
    await new Promise<void>((resolve,reject)=>{
-    const child=spawnChatSession({provider:t.diagrams?DEFAULT_PIPELINE_CONFIG.roles.diagram:DEFAULT_PIPELINE_CONFIG.roles.chat,command:this.cfg.command,prefixArgs:this.cfg.prefixArgs},{id:t.id,resume:t.resume,addendumFile:file,...(t.diagrams?{diagrams:{budgetUsd:t.diagrams.budgetUsd,files:copies.map(c=>c.file)}}:{}),...(this.cfg.model?{model:this.cfg.model}:{}),...(t.selection?{selection:t.selection,effortSupported}:{})},{cwd,env:env(),detached:process.platform!=='win32'},cwd);
+    const child=spawnChatSession({provider:t.diagrams?DEFAULT_PIPELINE_CONFIG.roles.diagram:DEFAULT_PIPELINE_CONFIG.roles.chat,command:this.cfg.command,prefixArgs:this.cfg.prefixArgs},{id:t.id,resume:t.resume,addendumFile:file,...(t.diagrams?{diagrams:{files:copies.map(c=>c.file)}}:{}),...(this.cfg.model?{model:this.cfg.model}:{}),...(t.selection?{selection:t.selection,effortSupported}:{})},{cwd,env:env(),detached:process.platform!=='win32'},cwd);
     let failure:ProviderError|undefined,killing:Promise<void>=Promise.resolve(),bytes=0,checks:Promise<void>=Promise.resolve();const stderr:Buffer[]=[];
     const stopWith=(e:ProviderError)=>{if(failure)return;failure=e;if(child.pid)killing=killTree(child.pid);};
     const stop=(code:'timeout'|'cancelled'|'output_limit'|'invalid_response',detail?:string)=>{const e=new ProviderError(code);if(detail)e.reason={kind:'unparseable',detail};stopWith(e);};
@@ -118,7 +117,6 @@ export class ClaudeSessionRunner {
     child.on('error',(e:NodeJS.ErrnoException)=>{failure??=new ProviderError(e.code==='ENOENT'?'missing_cli':'provider_error');});
     child.once('close',async code=>{
      clearTimeout(timer);t.signal?.removeEventListener('abort',abort);await killing;await checks;
-     if(failure instanceof FenceStop&&failure.costUsd===undefined&&watcher?.cost!=null)failure.costUsd=watcher.cost;
      if(failure)return reject(failure);
      if(code!==0){const text=Buffer.concat(stderr).toString('utf8'),login=/not logged in|login required|please (?:log|sign) in/i.test(text);const x=new ProviderError(login?'not_logged_in':'provider_error');x.reason=login?{kind:'login'}:{kind:'exited',exitCode:code??undefined};return reject(x);}
      try{watcher?.finish();stream.finish();resolve();}catch(e){

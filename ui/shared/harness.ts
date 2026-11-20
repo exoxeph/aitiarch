@@ -21,12 +21,14 @@ export interface HarnessSession {
  investigateHistoryHash?:string;
  /** An investigation: the cost cap (dollars per question) the user confirmed. */
  budgetUsd?:number;
- /** What this conversation was approved for on its plan card (profile, files, repo, diagrams, cost cap), bound to this conversation and this project. None: notes only. */
+ /** What this conversation was approved for on its plan card (profile, files, repo, diagrams, and any Investigate cost cap), bound to this conversation and this project. None: notes only. */
  grant?:Grant;
  /** Notes-only multi-provider approval; never interpreted as a tool/fence grant. */
  councilGrant?:CouncilGrant;
  /** Normal-chat transport only. Missing means the established Claude path. */
  normalAnswerer?:'claude'|'codex'|'kiro';normalSettingsKey?:string;normalOneOff?:true;
+ /** Hash of the approved normal-chat provider, conversation, project and settings. */
+ normalConsent?:string;
  /** The CLI session the next turn would resume, and the profile and folder it runs at. None (a conversation older than grants): its own id, as notes. */
  cli?:CliSession&{cwd?:string};
  /** CLI sessions this conversation used before (a profile change starts a fresh one), so Delete can remove every transcript. */
@@ -43,7 +45,7 @@ export function validSession(v:unknown):v is HarnessSession{
   &&(s.repo===undefined||typeof s.repo==='string'&&s.repo.length<=1000)&&(s.confirmed===undefined||typeof s.confirmed==='string'&&/^[0-9a-f]{64}$/.test(s.confirmed))
   &&(s.budgetUsd===undefined||typeof s.budgetUsd==='number'&&Number.isFinite(s.budgetUsd)&&s.budgetUsd>0&&s.budgetUsd<=5)
   &&validOptionalSettingsKey(s.investigateSettingsKey)&&validOptionalSettingsKey(s.investigateHistoryHash)&&(s.normalAnswerer===undefined||['claude','codex','kiro'].includes(s.normalAnswerer))&&(s.normalSettingsKey===undefined||typeof s.normalSettingsKey==='string'&&/^[a-f0-9]{64}$/.test(s.normalSettingsKey))&&(s.normalOneOff===undefined||s.normalOneOff===true)
-  &&(s.grant===undefined||validGrantShape(s.grant))&&(s.councilGrant===undefined||validCouncilGrant(s.councilGrant))&&(s.cli===undefined||validCliShape(s.cli))
+  &&(s.grant===undefined||validGrantShape(s.grant))&&validOptionalSettingsKey(s.normalConsent)&&(s.councilGrant===undefined||validCouncilGrant(s.councilGrant))&&(s.cli===undefined||validCliShape(s.cli))
   &&(s.past===undefined||Array.isArray(s.past)&&s.past.length<=50&&s.past.every(p=>p&&validSessionId(p.id)&&(p.cwd===undefined||typeof p.cwd==='string'&&p.cwd.length<=1000)));
 }
 /** Only the shape: whether a grant belongs to this conversation and project is decided when it is used (grantFor), so a mis-bound record is refused, not lost. */
@@ -51,7 +53,7 @@ const validOptionalSettingsKey=(v:unknown)=>v===undefined||typeof v==='string'&&
 export function validGrantShape(v:unknown):v is Grant{
  if(!v||typeof v!=='object'||Array.isArray(v))return false;const g=v as Grant,strings=(l:unknown,max:number)=>Array.isArray(l)&&l.length<=max&&l.every(x=>typeof x==='string'&&x.length<=400);
  return g.v===1&&typeof g.project==='string'&&g.project.length<=100&&validSessionId(g.session)&&isProfile(g.profile)&&strings(g.files,20)&&typeof g.repo==='boolean'&&typeof g.diagrams==='boolean'&&(g.diagramNote===undefined||typeof g.diagramNote==='string'&&g.diagramNote.length<=400)
-  &&validOptionalSettingsKey(g.investigateSettingsKey)&&validOptionalSettingsKey(g.investigateHistoryHash)&&typeof g.budgetUsd==='number'&&Number.isFinite(g.budgetUsd)&&g.budgetUsd>0&&g.budgetUsd<=5&&typeof g.confirmed==='string'&&/^[0-9a-f]{64}$/.test(g.confirmed);
+  &&validOptionalSettingsKey(g.investigateSettingsKey)&&validOptionalSettingsKey(g.investigateHistoryHash)&&(g.budgetUsd===undefined?g.profile!=='investigate':typeof g.budgetUsd==='number'&&Number.isFinite(g.budgetUsd)&&g.budgetUsd>0&&g.budgetUsd<=5)&&typeof g.confirmed==='string'&&/^[0-9a-f]{64}$/.test(g.confirmed);
 }
 export function validCliShape(v:unknown):v is CliSession&{cwd?:string}{
  if(!v||typeof v!=='object'||Array.isArray(v))return false;const c=v as CliSession&{cwd?:string};

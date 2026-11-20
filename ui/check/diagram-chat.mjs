@@ -1,9 +1,9 @@
 // Real-browser check for diagrams in a conversation, against the synthetic Claude Code CLI (no model, no live call):
 //  - a diagram saved as an svg only gets its PNG the first time its note is opened (drawn in the page on a light background, checked by the server); one that cannot be drawn has none and is not retried;
-//  - there are no diagram chips: the review card says which diagrams Claude may open and the cost cap, and which are withheld and why; the line the message starts with lists them;
+//  - there are no diagram chips: the review card says which diagrams Claude may open, and which are withheld and why; the line the message starts with lists them;
 //  - the CLI gets exactly Read with the diagram copies (d1.png ...) as its working folder, and plain text on stdin;
-//  - each Read shows as a trail row "Opened D1 'title'" above the reply, the turn cost under it, and both are still there after a reload;
-//  - a claim about a picture reads "from the diagram image, not quote-checked"; a Read outside the folder and the cost cap stop the turn and say so; a turn that needs no diagram opens none;
+//  - each Read shows as a trail row "Opened D1 'title'" above the reply and is still there after a reload;
+//  - a claim about a picture reads "from the diagram image, not quote-checked"; a Read outside the folder stops the turn and reports why; a turn that needs no diagram opens none;
 //  - a note without diagrams stays tool-less;
 //  - the D3 bug: a note with an unnamed diagram, one saved without a picture and one whose saved picture is oversize, plus a secret-shaped one: the page makes or repairs the pictures, and the card
 //    and the manifest show all of them with the right status; a Read of the withheld one gets a row with the reason and a reply, not a dead turn.
@@ -104,47 +104,44 @@ try {
   await panel.locator('.chat-pick-trigger').click(); await panel.getByRole('button', { name: 'New', exact: true }).click(); await page.waitForFunction(() => /Conversation 1/.test(document.querySelector('#chat-panel .chat-pick-trigger')?.textContent ?? ''));
   assert.equal(await panel.locator('[data-chip^="diagram-"]').count(), 0, 'a conversation has no diagram chips either');
 
-  // 3. The review card: which diagrams Claude may open, the cap, the one withheld and why, and the editor line.
+  // 3. The review card: which diagrams Claude may open, the one withheld and why, and the editor line.
   let review = await submit('Which box feeds which in the diagram?'); assert.equal(cards, 1, 'the plan card came first, once');
-  assert.equal(await text(review.locator('.chat-review-diagrams')), "Claude may open these diagrams: D1 'alpha-skill', D2 'bravo-skill', D3 'charlie-skill' (up to $0.50). It opens one only when your question needs it.");
+  assert.equal(await text(review.locator('.chat-review-diagrams')), "Claude may open these diagrams: D1 'alpha-skill', D2 'bravo-skill', D3 'charlie-skill'. It opens one only when your question needs it.");
   assert.equal(await text(review.locator('.chat-review-block')), "D4 'broken-skill' withheld: no picture yet.");
   assert.equal(await review.locator('img').count(), 0, 'no thumbnails');
   assert.equal(await text(review.locator('.chat-review-manifest')), `Open note: Plan (${NOTE.length} chars). Cursor section: Plan. Diagrams: D1 'alpha-skill', D2 'bravo-skill', D3 'charlie-skill'. D4 'broken-skill' withheld: no picture yet.`);
   await panel.screenshot({ path: path.join(output, 'diagram-read-review.png') });
   let before = await done(); await review.getByRole('button', { name: await reviewSendName(review), exact: true }).click(); await settled(before);
 
-  // 4. The CLI got Read and the copies; the trail row, the cost and the claim are shown.
+  // 4. The CLI got Read and the copies; the trail row and the claim are shown.
   const [first] = await calls();
   assert.equal(first.args[first.args.indexOf('--tools') + 1], 'Read'); assert.equal(first.args[first.args.indexOf('--allowedTools') + 1], 'Read(./**)'); assert.equal(first.args[first.args.indexOf('--permission-mode') + 1], 'dontAsk');
-  assert.equal(first.args[first.args.indexOf('--max-budget-usd') + 1], '0.50'); assert(!first.args.includes('--input-format'), 'no stream-json input');
+  assert(!first.args.includes('--input-format'), 'no stream-json input');
   assert.deepEqual(first.cwdFiles.map((f) => f.name), ['d1.png', 'd2.png', 'd3.png'], 'the folder held only the copies of the three pictures');
   assert(first.stdin.startsWith('Open note: Plan') && first.stdin.endsWith('Which box feeds which in the diagram?'), 'plain text on stdin');
   let turn = panel.locator('.chat-turn').last();
   assert.deepEqual(await turn.locator('.chat-opened .inv-row').allInnerTexts().then((l) => l.map((x) => x.trim())), ["Opened D1 'alpha-skill'"], 'one trail row per diagram it opened');
   assert.equal(await turn.locator('.chat-opened .inv-row').first().getAttribute('data-state'), 'ok');
-  assert.equal(await text(turn.locator('.chat-turn-cost')), 'This turn cost $0.012');
+
   const claim = turn.locator('.claim-chip').first(); await claim.waitFor({ state: 'attached' });
   assert.deepEqual([(await claim.locator('.claim-label').textContent()).trim(), (await claim.locator('.claim-state').textContent()).replace(/^\s*·\s*/, '').trim()], ['Diagram D1', 'From the diagram image, not quote-checked']);
   assert.equal(await turn.getByText('No valid source').count(), 0, 'never "no valid source" for a diagram it opened');
   await panel.screenshot({ path: path.join(output, 'diagram-read-row.png') });
 
-  // 5. A turn that does not need a diagram opens none: no row. A Read outside the folder and the cost cap stop the turn and say so; nothing of them is kept.
+  // 5. A turn that does not need a diagram opens none: no row. A Read outside the folder stops the turn and discards the reply.
   turn = await ask('dg-none', 'What is the plan?');
-  assert.equal(await turn.locator('.chat-opened').count(), 0, 'no row when nothing was opened'); assert.equal(await text(turn.locator('.chat-turn-cost')), 'This turn cost $0.012');
+  assert.equal(await turn.locator('.chat-opened').count(), 0, 'no row when nothing was opened');
   turn = await ask('dg-path|..\\x.png', 'Look at it');
   assert.equal(await text(turn.locator('.chat-error p')), 'The turn was stopped: it tried to open something that is not one of the diagram pictures. Nothing from it was kept.');
   await turn.getByRole('button', { name: 'Dismiss' }).click();
-  turn = await ask('dg-budget', 'Look at every diagram');
-  assert.equal(await text(turn.locator('.chat-error p')), 'The turn reached its cost cap of $0.50, so it was stopped. Nothing from it was kept.');
-  await turn.getByRole('button', { name: 'Dismiss' }).click();
 
-  // 6. After a reload the conversation shows the row, the cost and the claim again: they were saved with the reply.
+  // 6. After a reload the conversation shows the row and the claim again: they were saved with the reply.
   await page.reload(); await page.waitForFunction(() => document.querySelector('.cm-editor') && window.__aitiarch);
   if (!(await panel.isVisible())) await page.getByRole('button', { name: /^Chat/ }).click();
   await page.waitForFunction(() => document.querySelectorAll('#chat-panel .chat-turn[data-status="complete"]').length >= 2);
   const kept = panel.locator('.chat-turn[data-status="complete"]').first();
   assert.deepEqual(await kept.locator('.chat-opened .inv-row').allInnerTexts().then((l) => l.map((x) => x.trim())), ["Opened D1 'alpha-skill'"], 'the row is kept with the reply');
-  assert.equal(await text(kept.locator('.chat-turn-cost')), 'This turn cost $0.012');
+
   assert.equal((await kept.locator('.claim-chip .claim-state').first().textContent()).replace(/^\s*·\s*/, '').trim(), 'From the diagram image, not quote-checked');
 
   // 8. The D3 bug. The page names the unnamed diagram, makes the missing picture and replaces the oversize one; the card and the manifest show every diagram with its status.
@@ -153,7 +150,7 @@ try {
   const made3 = await ready(); assert.deepEqual(made3.map((m) => m.width), [1000, 1000, 1000], 'the missing picture was made and the oversize one replaced');
   await panel.locator('.chat-pick-trigger').click(); await panel.getByRole('button', { name: 'New', exact: true }).click(); await page.waitForFunction(() => /Conversation 2/.test(document.querySelector('#chat-panel .chat-pick-trigger')?.textContent ?? ''));
   review = await submit('Explain the diagrams'); assert.equal(cards, 2, 'another conversation, another note: the card again');
-  assert.equal(await text(review.locator('.chat-review-diagrams')), "Claude may open these diagrams: D1 'Diagram 1 under Three', D2 'no-picture', D3 'oversize' (up to $0.50). It opens one only when your question needs it.");
+  assert.equal(await text(review.locator('.chat-review-diagrams')), "Claude may open these diagrams: D1 'Diagram 1 under Three', D2 'no-picture', D3 'oversize'. It opens one only when your question needs it.");
   assert.deepEqual(await review.locator('.chat-review-block[data-status="withheld"]').allInnerTexts(), ["D4 'keys' withheld: looks like a secret (it holds text that looks like a secret)."]);
   assert.match(await text(review.locator('.chat-review-manifest')), /Diagrams: D1 'Diagram 1 under Three', D2 'no-picture', D3 'oversize'\. D4 'keys' withheld: looks like a secret/);
   await panel.screenshot({ path: path.join(output, 'diagram-three-review.png') });

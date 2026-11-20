@@ -19,7 +19,6 @@ import {ChatRuntime} from '../server/chat/runtime.ts';
 import {ChatStore} from '../server/chat/store.ts';
 import {Store} from '../server/store.ts';import {InkStore} from '../server/ink-store.ts';
 import {QuestionStore} from '../server/harness/questions.ts';
-import {CouncilService} from '../server/council.ts';import {LedgerStore} from '../server/ledger-store.ts';
 
 afterEach(()=>{setActivePipelineConfig(null);vi.unstubAllEnvs();});
 const request:Request={id:'normal-one',action:'ask',chat:true,question:'When is launch?',selection:'',note:'Launch in June.',decisions:[],turns:[]};
@@ -43,7 +42,7 @@ it('sends the reviewed mode to the tool-less transport with exactly one guide an
  const adapter:TurnAdapter={id:'codex',label:'Codex',safetyLabel:'contained',async *startTurn(input){
   prompt=turnPrompt(input);yield {type:'complete',answer:'June.'};
  }};
- const result=await normalChatTurn({...request,persona:'explain'},[adapter],undefined,{answerer:'codex',cap:defaults.council.caps.codex});
+ const result=await normalChatTurn({...request,persona:'explain'},[adapter],undefined,{answerer:'codex'});
  expect(result.status).toBe('ok');
  expect(prompt.split(NOTESPACE_GUIDE)).toHaveLength(2);
  expect(prompt).toContain(request.note);
@@ -73,10 +72,10 @@ it('normal transport uses the frozen registry choice, not the legacy selector or
  let calls=0;const a:TurnAdapter={id:'kiro',label:'Kiro',safetyLabel:'host-gated',async *startTurn(){calls++;yield {type:'complete',answer:'June.'};}};
  const d=descriptorFromAdapter(a,{detect:async()=>({available:true,reason:null})});
  await saveMachineSetup(dir,compatibleDefaults([d]));const snapshot=await new ProviderRegistry([d]).snapshot(dir);
- choose('codex');const result=await normalChatTurn(request,[],undefined,{answerer:'kiro',cap:defaults.council.caps.kiro,snapshot});
+ choose('codex');const result=await normalChatTurn(request,[],undefined,{answerer:'kiro',snapshot});
  expect(result).toMatchObject({provider:'kiro',status:'ok',answer:'June.'});expect(calls).toBe(1);
  const disabled=compatibleDefaults([d]);disabled.providers.kiro.enabled=false;await saveMachineSetup(dir,disabled);
- const rejected=await normalChatTurn(request,[a],undefined,{answerer:'kiro',cap:defaults.council.caps.kiro,snapshot:await new ProviderRegistry([d]).snapshot(dir)});
+ const rejected=await normalChatTurn(request,[a],undefined,{answerer:'kiro',snapshot:await new ProviderRegistry([d]).snapshot(dir)});
  expect(rejected).toMatchObject({status:'unavailable',code:'provider-disabled'});expect(calls).toBe(1);
 });
 it('switching providers never carries a CLI session id; only bounded redacted app history is replayed',async()=>{
@@ -86,7 +85,7 @@ it('switching providers never carries a CLI session id; only bounded redacted ap
  await index.selectNormalAnswerer(session.id,'codex');expect((await index.get(session.id))?.cli).toBeUndefined();
  const turns=normalHistory([{id:'old',user:'Authorization: Bearer synthetic-token-12345678901234567890',assistant:'June.'}]);
  let sent='';const a:TurnAdapter={id:'codex',label:'Codex',safetyLabel:'contained',async *startTurn(input){sent=JSON.stringify(input);yield {type:'complete',answer:'June.'};}};
- await normalChatTurn({...request,turns},[a],undefined,{answerer:'codex',cap:defaults.council.caps.codex});
+ await normalChatTurn({...request,turns},[a],undefined,{answerer:'codex'});
  expect(sent).not.toContain(old.id);expect(sent).not.toContain('synthetic-token-12345678901234567890');
  await index.selectNormalAnswerer(session.id,'kiro');expect((await index.get(session.id))?.cli).toBeUndefined();
  await index.selectNormalAnswerer(session.id,'claude');const next=await index.ensureCli(session.id,'notes','chat');expect(next.id).not.toBe(old.id);expect(next.resume).toBe(false);
@@ -98,12 +97,12 @@ it('chat review resolves the machine role and refuses a stale provider snapshot 
  const adapters=(['claude','codex','kiro'] as const).map(id=>({id,label:id,safetyLabel:defaults.safetyLabels[id],async *startTurn(){calls++;yield {type:'complete' as const,answer:'June.'};}}));
  const ds=adapters.map(a=>descriptorFromAdapter(a,{detect:async()=>({available:true,reason:null})})),registry=new ProviderRegistry(ds);
  const setup=compatibleDefaults(ds);setup.roles['normal-chat']='codex';await saveMachineSetup(dir,setup);
- const routing=()=>registry.snapshot(dir),council=new CouncilService({store,ink,index,ledger:new LedgerStore(root),adapters,routing});
- const normal=new NormalChat({index,questions:new QuestionStore(index.dir),council,adapters,routing});
+ const routing=()=>registry.snapshot(dir);
+ const normal=new NormalChat({index,questions:new QuestionStore(index.dir),root,adapters,routing});
  const extras=vi.fn(async()=>({persona:'explain' as const,skills:{text:'Unapproved legacy skill instruction.',loaded:[{id:'legacy',name:'legacy',chars:36,tokens:9,truncated:false,files:[]}],skipped:[],truncated:false},names:['legacy'],missing:[],review:{loaded:[{name:'legacy',tokens:9,truncated:false}],skipped:[],missing:[]}}));
  const runtime=new ChatRuntime(store,ink,new ChatStore(root),undefined,[],extras,undefined,undefined,normal);
  try{
-  const review=await runtime.review({id:'request-one',path:'launch.md',question:'When?',context:[]});expect(review.provider).toBe('codex');expect(review.normalPlan?.providers).toEqual(['codex']);
+  const review=await runtime.review({id:'request-one',path:'launch.md',question:'When?',context:[]});expect(review.provider).toBe('codex');expect(review.normalPlan?.provider).toBe('codex');
   expect(extras).toHaveBeenCalledWith('chat',{skipSkills:true});
   expect(review.skills).toBeUndefined();expect(review.instruction).not.toContain('Unapproved legacy skill instruction.');
   setup.roles['normal-chat']='kiro';await saveMachineSetup(dir,setup);
@@ -119,8 +118,7 @@ it('registry default keeps the existing Claude request byte-identical',async()=>
  const requests:string[]=[],provider:Provider={name:'claude',checkAvailability:async()=>({available:true,code:'ready',message:'Synthetic',textStreaming:true}),invoke:async r=>{requests.push(JSON.stringify(r));return {id:r.id,provider:'claude',model:null,answer:'June.',claims:[],usage:null};}};
  const a:TurnAdapter={id:'claude',label:'Claude',safetyLabel:'fenced',async *startTurn(){throw Error('Claude must keep its existing runner');}};
  const registry=new ProviderRegistry([descriptorFromAdapter(a,{detect:async()=>({available:true,reason:null})})]);
- const council=new CouncilService({store,ink,index,ledger:new LedgerStore(root),adapters:[a]});
- const normal=new NormalChat({index,questions:new QuestionStore(index.dir),council,adapters:[a],routing:()=>registry.snapshot(dir)});
+ const normal=new NormalChat({index,questions:new QuestionStore(index.dir),root,adapters:[a],routing:()=>registry.snapshot(dir)});
  const old=new ChatRuntime(store,ink,new ChatStore(root),provider,[]),routed=new ChatRuntime(store,ink,new ChatStore(root),provider,[],undefined,undefined,undefined,normal);
  try{for(const runtime of [old,routed]){
   const review=await runtime.review({id:'same-request',path:'launch.md',question:'When?',context:[]});

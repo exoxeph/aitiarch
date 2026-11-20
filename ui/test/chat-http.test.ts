@@ -3,7 +3,7 @@ import path from 'node:path';import os from 'node:os';import {execFileSync} from
 import {createApp} from '../server/http.ts';import {Store} from '../server/store.ts';import {NoteWatcher} from '../server/watch.ts';import {FakeChatProvider} from '../server/chat/fake.ts';
 const clean:{root:string;app:ReturnType<typeof createApp>;watcher:NoteWatcher}[]=[];
 afterEach(async()=>{for(const f of clean.splice(0)){f.watcher.stop();await f.app.close();console.log('CLEANUP TARGET fixture',f.root);await rm(f.root,{recursive:true,force:true,maxRetries:5,retryDelay:100});}});
-it('authenticated chat review/send uses SSE; budget appears in usage; reload placeholder and explicit ignore action',async()=>{
+it('authenticated chat review/send uses SSE; usage reports call counts; reload placeholder and explicit ignore action',async()=>{
  const root=await mkdtemp(path.join(os.tmpdir(),'aitiarch-m2-http-'));execFileSync('git',['init','-q'],{cwd:root,stdio:'pipe'});await writeFile(path.join(root,'fixture.md'),'Synthetic note.');
  const store=await Store.open(root),watcher=new NoteWatcher(store),app=createApp({store,watcher,distDir:root,provider:new FakeChatProvider()});clean.push({root,app,watcher});
  const port=await app.listen(0),base='http://127.0.0.1:'+port,session=await fetch(base+'/api/session'),cookie=session.headers.get('set-cookie')!.split(';')[0];
@@ -18,5 +18,5 @@ it('authenticated chat review/send uses SSE; budget appears in usage; reload pla
  const snapshot=await (await fetch(base+'/api/chat?path=fixture.md',{headers:{cookie}})).json();expect(snapshot.questionPlaceholder).toBe('Question unavailable after reload.');expect(snapshot.persistence.enabled).toBe(false);
  expect((await (await fetch(base+'/api/usage',{headers:{cookie}})).json()).chats[0]).toMatchObject({calls:1,input:20,output:10});
  const status=await (await call('/api/chat/enable',{action:'add-ignore-line'})).json();expect(status.enabled).toBe(true);
- expect((await call('/api/chat/settings',{path:'fixture.md',tokenBudget:20000,rollingRequestCap:3})).status).toBe(200);
+ expect((await call('/api/chat/settings',{path:'fixture.md',rollingRequestCap:3})).status).toBe(200);
 },20000);

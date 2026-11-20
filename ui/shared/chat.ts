@@ -99,31 +99,29 @@ export interface ChatMessage {
 }
 export interface ChatUsage {
  note:string;
- /** Set for a named conversation: it counts against its own budget, hourly cap and calls, whichever note is open. Absent for a note's one-off chat. */
+ /** Set for a named conversation: it counts against its own hourly cap and calls, whichever note is open. Absent for a note's one-off chat. */
  session?:string;label?:string;calls:number;input:number;cached:number;output:number;unreportedCalls:number;
- /** `spent` counts what the CLI reported (cache reads at CACHE_READ_WEIGHT) plus `estimated`: the estimate charged for calls that reported no counts. */
- tokenBudget:number;spent:number;reserved:number;rollingRequestCap:number;windowMinutes:number;estimated?:number;
+ rollingRequestCap:number;windowMinutes:number;
  nativeUsage?:(NativeChatUsage&{provider:'codex'|'kiro'})[];
 }
 export interface NativeChatUsage {unit:'usd'|'tokens'|'credits';amount:number;afterTurn:boolean}
 export function validNativeChatUsage(v:unknown):v is NativeChatUsage[]{return Array.isArray(v)&&v.length<=32&&v.every(u=>u&&typeof u==='object'&&!Array.isArray(u)&&Object.keys(u).sort().join()==='afterTurn,amount,unit'&&['usd','tokens','credits'].includes(u.unit)&&typeof u.amount==='number'&&Number.isFinite(u.amount)&&u.amount>=0&&typeof u.afterTurn==='boolean');}
-export type ChatErrorCode='invalid_chat'|'review_required'|'stale_review'|'busy'|'budget_reached'|'hourly_cap'|'disabled'|'cancelled'|'validation'|'provider_failed'|'internal'|'persistence'|'secrets_blocked'|'session_format'|'session_limit'|'session_selection'|'plan_required'|'grant_mismatch';
+export type ChatErrorCode='invalid_chat'|'review_required'|'stale_review'|'busy'|'hourly_cap'|'disabled'|'cancelled'|'validation'|'provider_failed'|'internal'|'persistence'|'secrets_blocked'|'session_format'|'session_limit'|'temporary_reply_limit'|'session_selection'|'plan_required'|'grant_mismatch';
 export const CHAT_MESSAGES:Record<ChatErrorCode,string>={
  plan_required:'This message needs more than this conversation was approved for. Review the plan first. Nothing was sent.',grant_mismatch:'This conversation’s approval does not belong to it here. Review the plan again. Nothing was sent.',
  invalid_chat:'Invalid chat request. Nothing was sent.',review_required:'Review what will be sent before sending.',stale_review:'The chat changed. Review this message again.',
- busy:'A request is already running. Wait or cancel it.',budget_reached:'This chat has reached its token budget. Review the budget before sending more.',
+ busy:'A request is already running. Wait or cancel it.',
  hourly_cap:'This chat has reached its rolling hourly request cap.',disabled:'Chat requires the verified isolated Claude CLI provider with partial-message streaming.',
  cancelled:'Chat request cancelled. No partial reply was accepted.',validation:'The reply failed validation. No partial reply was accepted.',
  provider_failed:'Claude could not complete this request. No retry was made.',internal:'Something went wrong inside Aitiarch while handling this request. No retry was made.',persistence:'The reply or its ledger entry could not be saved. Do not resend automatically.',
  secrets_blocked:'Add to note blocked: this reply may contain a secret or private key. Nothing was inserted.',
  session_format:'Session format changed or could not be verified. Nothing was sent. Select another session.',
+ temporary_reply_limit:'This chat has reached its in-memory reply limit. No reply was kept.',
  session_limit:'Session exceeds the safe size limit. Choose a smaller session.',session_selection:'Choose a session from this project first.'};
 /** Why a running chat request was stopped. Only user_stop is something the person did. Recorded on the chat_failed ledger event and shown in words. */
-export const ABORT_CAUSES=['user_stop','server_shutdown','sse_limit','budget_gate','client_disconnect'] as const;
+export const ABORT_CAUSES=['user_stop','server_shutdown','sse_limit','client_disconnect'] as const;
 export type AbortCause=typeof ABORT_CAUSES[number];
 export const isAbortCause=(v:unknown):v is AbortCause=>typeof v==='string'&&(ABORT_CAUSES as readonly string[]).includes(v);
-/** The numbers behind a budget refusal, so the banner can say them: what was used, what the next message is estimated to need, and the limit. */
-export interface BudgetDetail {spent:number;next:number;budget:number}
 export type ChatEvent=
  |{type:'start';id:string;/** What this turn may do: no tools, Read in the diagram folder, or Read/Grep/Glob over a read-only copy. Present for conversation turns. */profile?:import('./profile.ts').Profile}
  |{type:'delta';id:string;text:string;provisional:true}
@@ -133,8 +131,8 @@ export type ChatEvent=
  |{type:'diagram_unavailable';id:string;n:number;title:string;why:string}
  |{type:'complete';id:string;message:ChatMessage;persistence:'private'|'memory';usage:ChatUsage}
  |{type:'error';id:string;code:ChatErrorCode;rule?:string;/** Why Pipeline Studio's Why? line: the rule id, the pipeline node it belongs to and a short content-free detail (a limit, a count, a field name). Reporting only. */ruleId?:string;nodeId?:string;detail?:string;/** For internal errors: the kind of error (for example TypeError), never its message. */errorName?:string;/** For provider_failed: why, in a safe form the page can say in words. */reason?:import('./chat-failure.ts').FailureReason;
-  /** For a turn that may open diagrams and was stopped by the fence: why (see shared/diagram-fence.ts), what the CLI said it had cost so far, and the cap it had. */fence?:import('./diagram-fence.ts').FenceCode;costUsd?:number;capUsd?:number;
-  /** For a stopped request (cancelled, or budget_reached part-way): what stopped it. Absent when it is not known. */cause?:AbortCause;/** For budget_reached: the numbers. */budget?:BudgetDetail};
+  /** For a turn that may open diagrams and was stopped by the fence: why (see shared/diagram-fence.ts). */fence?:import('./diagram-fence.ts').FenceCode;
+  /** For a cancelled request: what stopped it. Absent when it is not known. */cause?:AbortCause;};
 export interface ChatInput {id:string;path:string;question:string;selection?:string;context:ContextChoice[];
  /** Ordered IDs of staged images, when isolated vision is available for this chat. */
  imageIds?:string[];
@@ -155,15 +153,13 @@ export interface ChatReview {
  carriedHistory?:string;
  /** Display-only recipient, frozen with the request; never changes provider routing. */
  provider?:'claude'|'codex'|'kiro';demo?:true;
- /** Normal Codex/Kiro chat uses the existing Council approval endpoint, bound to this conversation/provider. */
- normalPlan?:{conversation:string;providers:('codex'|'kiro')[];notes:string[];question:string;caps:Partial<Record<'codex'|'kiro',import('./council.ts').CouncilCap>>;hash:string;role?:'normal-chat'};
+ /** Provider consent for this conversation and the reviewed normal-chat settings. */
+ normalPlan?:{conversation:string;provider:'codex'|'kiro';deadlineMs:number;hash:string};
  reviewId:string;requestId:string;path:string;question:string;selection:string;
  sources:(ContextPreview&{text:string})[];historyPairs:number;omittedPairs:number;
  instruction:string;history:{id:string;user:string;assistant:string}[];
- /** What the next message is expected to take from the budget (sent now + conversation re-read at the cache weight + room for the reply). The gate uses this number. */
+ /** Approximate text tokens sent in the reviewed request. */
  estimatedTokens:number;requiresConfirmation:boolean;
- /** The budget as the gate sees it for this message: used so far, this message's estimate, and the limit. */
- budget?:BudgetDetail;
  /** Earlier exchanges left out because they were written in a different mode, so they cannot act as examples of the wrong style. */
  otherModePairs?:number;
  /** The node's attached skills: what loaded, what was skipped and why, what is no longer installed. Absent when none are attached. */
@@ -181,35 +177,18 @@ export interface ChatReview {
  manifest?:string;
  /** The editor information this message was sent with, as the server accepted it. */
  editor?:EditorInfo;
- /** A conversation about a note that shows diagrams: the ones Claude may open with Read in this turn (D<n> and the note's title for it), the ones withheld with the reason in words,
-  *  and the most the turn can cost (the CLI's own cap). The pictures are copies the server makes; the page chooses nothing. */
- diagrams?:{n:number;title:string}[];diagramsWithheld?:{n:number;title:string;why:string}[];diagramCapUsd?:number;
+ /** A conversation about a note that shows diagrams: the ones Claude may open with Read in this turn (D<n> and the note's title for it), the ones withheld with the reason in words. The pictures are copies the server makes; the page chooses nothing. */
+ diagrams?:{n:number;title:string}[];diagramsWithheld?:{n:number;title:string;why:string}[];
 }
-/** How much a cache read counts against a chat's token budget, next to new input and output (1). Cache reads are cheap and fast, and counting them
- *  in full made a long conversation look about three quarters spent on tokens it barely paid for. */
-export const CACHE_READ_WEIGHT=DEFAULT_PIPELINE_CONFIG.estimates.cacheReadWeight;
-/** Tokens that count against the budget: new input (with cache writes) and output in full, cache reads at CACHE_READ_WEIGHT, rounded. */
-export const budgetTokens=(usage:{inputTokens:number;outputTokens:number;cachedTokens?:number})=>usage.inputTokens+Math.round((usage.cachedTokens??0)*activePipelineConfig().estimates.cacheReadWeight)+usage.outputTokens;
-/** The one token estimate the chat uses before a call (chips, review card, budget gate). The Claude CLI measured about 2.8 UTF-8 bytes per token on mixed
+/** The one token estimate the chat uses before a call (chips and review card). The Claude CLI measured about 2.8 UTF-8 bytes per token on mixed
  *  notes (about 4 on plain prose), so 3 slightly overestimates. Bytes were shown as tokens before, which made a 19 KB context look like 19k tokens. */
 export const BYTES_PER_TOKEN=DEFAULT_PIPELINE_CONFIG.estimates.bytesPerToken;
 export const textTokens=(text:string)=>Math.ceil(new TextEncoder().encode(text).length/activePipelineConfig().estimates.bytesPerToken);
-/** Room kept for the reply (and the CLI's own overhead) in the next-turn estimate. Charged in full, like output. */
-export const REPLY_ALLOWANCE=DEFAULT_PIPELINE_CONFIG.estimates.replyAllowance;
-/** What the next message is expected to take from the budget. `sent` is what is being sent now (instruction, sources and the message), at full weight.
- *  `replay` is the conversation already in a resumed session, which the CLI re-reads from its cache: it counts at CACHE_READ_WEIGHT, never in full.
- *  The footer, the review card and the gate all use `total`. */
-export interface TurnEstimate {sent:number;replay:number;allowance:number;total:number}
-export const nextTurnEstimate=(sent:number,replayTokens:number):TurnEstimate=>{
- const {cacheReadWeight,replyAllowance}=activePipelineConfig().estimates,replay=Math.round(Math.max(0,replayTokens)*cacheReadWeight);return {sent,replay,allowance:replyAllowance,total:sent+replay+replyAllowance};
-};
 /** 950 -> "950", 4204 -> "4.2k", 28000 -> "28k". */
 export const formatTokens=(n:number):string=>{
  if(n<1000)return String(n);
  const k=n/1000;return (k>=10?String(Math.round(k)):k.toFixed(1).replace(/\.0$/,''))+'k';
 };
-/** The budget refusal in words, with the numbers the gate used. Same sentence in the banner and in the server's reply. */
-export const budgetText=(b:BudgetDetail):string=>`This chat has reached its token budget: ${formatTokens(b.spent)} used + about ${formatTokens(b.next)} for the next message is more than the ${formatTokens(b.budget)} budget. Review the budget before sending more.`;
 /** What the cancelled banner says. It says "You pressed Stop" only when that is what happened; every other cause is named for what it was. */
 export const cancelText=(cause?:AbortCause):string=>{
  const end=' No partial reply was accepted.';
@@ -217,7 +196,6 @@ export const cancelText=(cause?:AbortCause):string=>{
   case 'user_stop':return 'You pressed Stop. The request was cancelled.'+end;
   case 'server_shutdown':return 'Aitiarch was shutting down, so this request was cancelled, not by you pressing Stop.'+end;
   case 'sse_limit':return 'This request was cancelled, not by you pressing Stop: the reply stream grew too large or fell too far behind the page.'+end;
-  case 'budget_gate':return 'This request was cancelled, not by you pressing Stop: the reply no longer fit the token budget.'+end;
   case 'client_disconnect':return 'This request was cancelled, not by you pressing Stop: the page disconnected.'+end;
   default:return 'This request was cancelled, but Aitiarch could not tell why.'+end;
  }

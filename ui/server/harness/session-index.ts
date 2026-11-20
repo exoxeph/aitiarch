@@ -34,7 +34,7 @@ export class SessionIndex {
  private async load():Promise<HarnessSession[]>{
   try{const d=JSON.parse(await readFile(this.file,'utf8'));
    // A damaged grant or CLI record must not lose the conversation: it falls back to the lowest profile and a fresh CLI session.
-   const heal=(s:any)=>{if(s&&typeof s==='object'){if(s.councilGrant!==undefined&&!validCouncilGrant(s.councilGrant))delete s.councilGrant;if(s.grant!==undefined&&!validGrantShape(s.grant))delete s.grant;if(s.cli!==undefined&&!validCliShape(s.cli))delete s.cli;if(s.past!==undefined&&!(Array.isArray(s.past)&&s.past.every((p:any)=>p&&validSessionId(p.id))))delete s.past;}return s;};
+   const heal=(s:any)=>{if(s&&typeof s==='object'){if(s.councilGrant!==undefined&&!validCouncilGrant(s.councilGrant))delete s.councilGrant;if(s.grant!==undefined&&!validGrantShape(s.grant))delete s.grant;if(s.normalConsent!==undefined&&(typeof s.normalConsent!=='string'||!/^[0-9a-f]{64}$/.test(s.normalConsent)))delete s.normalConsent;if(s.cli!==undefined&&!validCliShape(s.cli))delete s.cli;if(s.past!==undefined&&!(Array.isArray(s.past)&&s.past.every((p:any)=>p&&validSessionId(p.id))))delete s.past;}return s;};
    return d&&d.v===1&&Array.isArray(d.sessions)?d.sessions.map(heal).filter(validSession).slice(0,MAX_SESSIONS):[];}
   catch{return [];} // missing or damaged: start empty, never trust a bad row
  }
@@ -93,6 +93,13 @@ export class SessionIndex {
  remove(id:string){return this.change(async all=>{const i=all.findIndex(x=>x.id===id);if(i<0)throw new SessionIndexError('No such session.');await removeCouncilHistory(this.dir,id);const [s]=all.splice(i,1);return s;});}
  /** A turn finished: the next one resumes. */
  touch(id:string){return this.change(all=>{const s=all.find(x=>x.id===id);if(!s)throw new SessionIndexError('No such session.');s.turns++;if(s.cli)s.cli.turns++;s.lastUsed=new Date().toISOString();return {...s};});}
+ setNormalConsent(id:string,hash:string){
+  if(!/^[0-9a-f]{64}$/.test(hash))return Promise.reject(new SessionIndexError('Invalid provider consent.'));
+  return this.change(all=>{
+   const s=all.find(x=>x.id===id&&x.mode==='chat');if(!s)throw new SessionIndexError('No such chat.');
+   s.normalConsent=hash;
+  });
+ }
  /** The plan card was approved: this is what the conversation may do from now on (until a turn needs more). */
  setGrant(id:string,grant:Grant){
   if(!validGrantShape(grant))return Promise.reject(new SessionIndexError('Invalid grant.'));

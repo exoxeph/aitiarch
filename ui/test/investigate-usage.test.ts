@@ -90,8 +90,8 @@ describe('the ledger validates what it is given',()=>{
  });
 });
 
-describe('through the real routes: separate from every chat budget',()=>{
- it('/api/usage shows Investigate on its own line and a chat budget counts only chat',async()=>{
+describe('through the real routes: separate from normal chat usage',()=>{
+ it('/api/usage shows Investigate on its own line and chat usage counts only chat',async()=>{
   const t=await setup(),record=path.join(await temp('aitiarch-iu-rec2-'),'calls.jsonl');
   const store=await Store.open(t.notebook),watcher=new NoteWatcher(store),provider={name:'claude' as const,async checkAvailability(){return {available:true as const,textStreaming:true};},async invoke():Promise<never>{throw new Error('one-off not used');}};
   const app=createApp({store,watcher,distDir:t.notebook,provider,harness:{command:process.execPath,prefixArgs:[cli,'ok',record],dir:t.harness}});
@@ -99,13 +99,13 @@ describe('through the real routes: separate from every chat budget',()=>{
    const port=await app.listen(0),base='http://127.0.0.1:'+port,cookie=(await fetch(base+'/api/session')).headers.get('set-cookie')!.split(';')[0];
    const headers={cookie,origin:base,'content-type':'application/json','x-aitiarch':'1'};
    const put=async(url:string,body:unknown)=>fetch(base+url,{method:'PUT',headers,body:JSON.stringify(body)});
-   const usage=async()=>(await (await fetch(base+'/api/usage',{headers:{cookie}})).json()) as {investigate?:unknown;chats?:{note:string;calls:number;spent:number}[]};
+   const usage=async()=>(await (await fetch(base+'/api/usage',{headers:{cookie}})).json()) as {investigate?:unknown;chats?:{note:string;calls:number;input:number;cached:number;output:number}[]};
    expect(await usage()).not.toHaveProperty('investigate'); // nothing yet: no Investigate line at all
    // one chat message in a named conversation
    const chat=await (await put('/api/harness/sessions/new',{mode:'chat',path:'plan.md',label:'Chat'})).json() as {id:string};
    const review=await (await put('/api/chat/review',{id:'m-1',path:'plan.md',question:'What is in the note?',context:[{moduleId:'this-note',ids:['note']}],session:chat.id})).json() as {reviewId:string};
    await (await put('/api/chat/send',{reviewId:review.reviewId,confirmed:true})).text();
-   const afterChat=await usage();expect(afterChat.chats).toHaveLength(1);const chatSpent=afterChat.chats![0].spent;expect(chatSpent).toBe(312+200+40); // 312 new, 2,000 cache reads at 0.1, 40 out
+   const afterChat=await usage();expect(afterChat.chats).toHaveLength(1);expect(afterChat.chats![0]).toMatchObject({calls:1,input:312,cached:2000,output:40});
    // one Investigate turn
    expect((await put('/api/harness/investigate/repo',{repo:t.repo})).status).toBe(200);
    const inv=await (await put('/api/harness/sessions/new',{mode:'investigate',label:'Login'})).json() as {id:string};
@@ -113,7 +113,7 @@ describe('through the real routes: separate from every chat budget',()=>{
    const sent=await put('/api/harness/investigate/send',{session:inv.id,question:'How does login work?'});expect(sseFrames((await sent.text())+'\n\n').events.length).toBeGreaterThanOrEqual(0);
    const after=await usage();
    expect(after.investigate).toEqual({turns:1,input:450,cached:3000,output:90,costUsd:0.0123,unreportedTurns:0});
-   expect(after.chats).toHaveLength(1);expect(after.chats![0]).toMatchObject({note:'plan.md',calls:1,spent:chatSpent}); // the chat budget did not move, and no budget row appeared for Investigate
+   expect(after.chats).toHaveLength(1);expect(after.chats).toEqual(afterChat.chats);
   }finally{watcher.stop();await app.close();}
  });
 });

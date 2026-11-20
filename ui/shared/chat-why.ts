@@ -16,10 +16,10 @@ const CODE_RULES:Record<string,WhyRule>={
  plan_required:R('permission_gate','The approved plan does not cover this message'),grant_mismatch:R('permission_gate','The approval belongs to another conversation'),
  review_required:R('permission_gate','The message was not reviewed'),stale_review:R('permission_gate','The chat changed after the review'),
  invalid_chat:R('request-intake','The request was not valid'),busy:R('request-queue','Another request is already running'),
- hourly_cap:R('token-budget','Rolling hourly request cap'),budget_reached:R('token-budget','Token budget'),
+ hourly_cap:R('token-budget','Rolling hourly request cap'),
  disabled:R('provider_contracts','The provider is not verified for chat'),cancelled:R('run-control','The request was stopped'),
  validation:R('reply-integrity','Reply integrity check'),provider_failed:R('provider-run','The Claude run did not complete'),
- internal:R('internal','Internal error'),persistence:R('chat-store','Saving the reply'),secrets_blocked:R('redaction','Secret blocking'),
+ internal:R('internal','Internal error'),persistence:R('chat-store','Saving the reply'),temporary_reply_limit:R('chat-store','In-memory reply limit'),secrets_blocked:R('redaction','Secret blocking'),
  session_format:R('session-intake','Session format'),session_limit:R('session-intake','Session size limit'),session_selection:R('session-intake','Session selection'),
 };
 const VALIDATION:Record<string,WhyRule>={
@@ -34,21 +34,20 @@ const VALIDATION:Record<string,WhyRule>={
  other:R('reply-integrity','The reply failed a validation rule'),
 };
 const PROVIDER:Record<string,WhyRule>={};
-for(const k of ['not_configured','flag_rejected','timeout','login','exited','unparseable','output_limit','context_limit','cost_cap','fence','other'])PROVIDER[k]=R('provider-run',`The Claude run did not complete (${k.replace('_',' ')})`);
-const BUDGET:Record<string,WhyRule>={gate:R('token-budget','The reply no longer fit the token budget'),preflight:R('token-budget','The next message does not fit the token budget'),cap:R('token-budget','The chat reached its message limit')};
+for(const k of ['not_configured','flag_rejected','timeout','login','exited','unparseable','output_limit','context_limit','fence','other'])PROVIDER[k]=R('provider-run',`The Claude run did not complete (${k.replace('_',' ')})`);
 
-/** The rule for an id such as `validation.answer_length`, `provider_failed.timeout`, `budget_reached.gate` or a bare error code. Unknown ids fall back to the error code's own rule. */
+/** The rule for an id such as `validation.answer_length`, `provider_failed.timeout`, a bare error code. Unknown ids fall back to the error code's own rule. */
 export function whyRule(ruleId:string|undefined,code?:string):WhyRule|null{
  if(typeof ruleId==='string'){
   const [head,tail]=ruleId.split('.');
-  const table=head==='validation'?VALIDATION:head==='provider_failed'?PROVIDER:head==='budget_reached'?BUDGET:null;
+  const table=head==='validation'?VALIDATION:head==='provider_failed'?PROVIDER:null;
   if(table&&tail&&Object.hasOwn(table,tail))return table[tail];
   if(!tail&&Object.hasOwn(CODE_RULES,head))return CODE_RULES[head];
  }
  return typeof code==='string'&&Object.hasOwn(CODE_RULES,code)?CODE_RULES[code]:null;
 }
 /** Every rule id a normal chat can report. */
-export const WHY_RULE_IDS:readonly string[]=[...Object.keys(CODE_RULES),...Object.keys(VALIDATION).map(k=>'validation.'+k),...Object.keys(PROVIDER).map(k=>'provider_failed.'+k),...Object.keys(BUDGET).map(k=>'budget_reached.'+k)];
+export const WHY_RULE_IDS:readonly string[]=[...Object.keys(CODE_RULES),...Object.keys(VALIDATION).map(k=>'validation.'+k),...Object.keys(PROVIDER).map(k=>'provider_failed.'+k)];
 /** The default rule id for an error code that has no more specific one. */
 export const defaultRuleId=(code:string)=>code;
 

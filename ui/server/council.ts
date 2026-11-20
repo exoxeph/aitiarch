@@ -11,7 +11,7 @@ import type {RequestSettingsSnapshot} from './providers/registry.ts';
 import {CONFIRM_CODEX_SKILLS,type CodexSkillConsent} from './providers/codex-skills.ts';
 import type {SkillBlock} from '../shared/instruction.ts';
 import {DEFAULT_SELECTION} from '../shared/model-settings.ts';
-interface CouncilInput {conversation:string;providers:CouncilProvider[];notes:string[];question:string;caps?:Partial<Record<CouncilProvider,CouncilCap>>;hash?:string;role?:'normal-chat'}
+interface CouncilInput {conversation:string;providers:CouncilProvider[];notes:string[];question:string;caps?:Partial<Record<CouncilProvider,CouncilCap>>;hash?:string}
 const sha=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const requestKey=(b:CouncilInput,planHash:string,providerKey?:string)=>sha({conversation:b.conversation,providers:b.providers,notes:b.notes,question:b.question,planHash,providerKey});
 const unsigned=(g:CouncilGrant)=>{const {confirmed,...rest}=g;return rest;};
@@ -32,7 +32,7 @@ export class CouncilService {
  }
  private async clean(raw:unknown){
   if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('notes_only');const b=raw as CouncilInput;
-  if(Object.keys(b).some(k=>!['conversation','providers','notes','question','caps','hash','role'].includes(k))||b.role!==undefined&&b.role!=='normal-chat'||b.role!==undefined&&(!Array.isArray(b.providers)||b.providers.length!==1))throw Error('notes_only');
+  if(Object.keys(b).some(k=>!['conversation','providers','notes','question','caps','hash'].includes(k)))throw Error('notes_only');
   const session=await this.o.index.get(b.conversation);if(!session)throw Error('invalid_conversation');
   if(typeof b.question!=='string'||!b.question.trim()||b.question.length>2000||!Array.isArray(b.providers)||!b.providers.length||b.providers.length>3||new Set(b.providers).size!==b.providers.length||b.providers.some(id=>!['claude','codex','kiro'].includes(id))||!Array.isArray(b.notes)||b.notes.length>8||b.notes.some(n=>!normalizeAttachedPath(n)||!n.endsWith('.md')))throw Error('notes_only');
   if(b.notes.some(n=>harnessDenied(n)))throw Error('protected_note');
@@ -49,9 +49,9 @@ export class CouncilService {
   return {b:structuredClone(b),session,grant,sources,question:redact(b.question)};
  }
  async plan(raw:unknown,snapshot?:RequestSettingsSnapshot){snapshot??=await this.o.routing?.();const {b,session,grant}=await this.clean(raw);const have=session.councilGrant;
-  const participants=b.role?undefined:snapshot?.settings.councilParticipants;
+  const participants=snapshot?.settings.councilParticipants;
   if(participants&&b.providers.some(id=>!participants.includes(id)))throw Error('plan_changed');
-  const selection=(id:CouncilProvider)=>{const p=b.role?snapshot?.resolveRole(b.role):snapshot?.resolveParticipant(id);if(p&&!('available' in p)&&p.id!==id)throw Error('plan_changed');return p;};
+  const selection=(id:CouncilProvider)=>snapshot?.resolveParticipant(id);
   // Effective selections, not the entire machine config: approving one role
   // cannot authorize a different unreviewed model in another role.
   const settingsKeys=Object.fromEntries(grant.providers.flatMap(id=>{const p=selection(id),chosen=p&&!('available' in p)?p.selection??DEFAULT_SELECTION:DEFAULT_SELECTION,executable=snapshot?.settings.providers[id].executable??null;return chosen.model!==null||chosen.effort!==null||executable!==null||participants?[[id,sha({chosen,executable,participants})]]:[];}));
@@ -63,7 +63,7 @@ export class CouncilService {
  }
  async review(raw:unknown){
   const snapshot=await this.o.routing?.(),plan=await this.plan(raw,snapshot),b=raw as CouncilInput;
-  const skills=!b.role&&b.providers.includes('codex')?await this.o.codexSkills?.reviewed('council').catch(()=>{throw Error('plan_changed');}):undefined;
+  const skills=b.providers.includes('codex')?await this.o.codexSkills?.reviewed('council').catch(()=>{throw Error('plan_changed');}):undefined;
   let skillReviewId:string|undefined;
   if(skills?.key){
    const now=Date.now();
@@ -82,7 +82,6 @@ export class CouncilService {
   const {skillReviewId,confirmSkills,...frozen}=structuredClone(raw) as CouncilInput&{skillReviewId?:string;confirmSkills?:boolean};
   const {b,grant,sources,question}=await this.clean(frozen),plan=await this.plan(frozen,snapshot);
   if(plan.needsApproval)throw Error('plan_required');
-  if(b.role!==undefined)throw Error('notes_only'); // normal chat uses its own reviewed transport
   if(snapshot?.currentProviderKey&&snapshot.providerKey)for(const id of b.providers){if(snapshot.providerKey(id)!==await snapshot.currentProviderKey(id))throw Error('plan_changed');}
   let skillBlock:SkillBlock|undefined;
   if(b.providers.includes('codex')&&this.o.codexSkills){

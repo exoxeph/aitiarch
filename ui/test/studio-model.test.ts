@@ -53,11 +53,11 @@ it('fits every place in the view, centred, and never past 1:1',()=>{
 });
 it('uses the readable list at 640 px and below',()=>{expect(isNarrow(360)).toBe(true);expect(isNarrow(640)).toBe(true);expect(isNarrow(641)).toBe(false);});
 it('edits nested overrides without touching the rest and drops values equal to the default',()=>{
- const base={chat:{tokenBudget:60000},normalAnswerer:'codex'};
+ const base={chat:{rollingRequestCap:8},normalAnswerer:'codex'};
  expect(setPath(base,'council.caps.codex.amount',5000)).toEqual({...base,council:{caps:{codex:{amount:5000}}}});
  expect(deletePath({council:{caps:{codex:{amount:5000}}}},'council.caps.codex.amount')).toEqual({});
- expect(overridesWith(base,{'chat.tokenBudget':DEFAULT_PIPELINE_CONFIG.chat.tokenBudget,'chat.rollingRequestCap':7},DEFAULT_PIPELINE_CONFIG)).toEqual({normalAnswerer:'codex',chat:{rollingRequestCap:7}});
- expect(overridesWithout({chat:{tokenBudget:60000,historyPairs:2},normalAnswerer:'kiro'},nodeById('token-budget')!)).toEqual({chat:{historyPairs:2},normalAnswerer:'kiro'});
+ expect(overridesWith(base,{'chat.rollingRequestCap':DEFAULT_PIPELINE_CONFIG.chat.rollingRequestCap,'estimates.bytesPerToken':4},DEFAULT_PIPELINE_CONFIG)).toEqual({normalAnswerer:'codex',estimates:{bytesPerToken:4}});
+ expect(overridesWithout({chat:{rollingRequestCap:8,historyPairs:2},normalAnswerer:'kiro'},nodeById('token-budget')!)).toEqual({chat:{historyPairs:2},normalAnswerer:'kiro'});
  expect(overridesWithout({normalAnswerer:'kiro'},nodeById('normal-answerer')!)).toEqual({normalAnswerer:'kiro'});
 });
 it('parses a typed number and leaves range checks to the server',()=>{

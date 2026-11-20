@@ -95,10 +95,6 @@ describe('a turn is stopped, with the cause, for',()=>{
   for(const o of [{tools:['Read','Grep']},{tools:[]},{tools:['Bash']},{mcp_servers:[{name:'x'}]},{plugins:[{name:'x'}]},{permissionMode:'default'},{permissionMode:undefined}])expect(cause(run([init(o)])),JSON.stringify(o)).toBe('isolation');
   expect(cause(run([init(),init()]))).toBe('isolation');
  });
- it('the CLI\'s own cost cap, with what it had spent (budget)',()=>{
-  const r=run([...read(path.join(cwd,'d1.png')),resultOk('t1'),{type:'result',subtype:'error_max_budget_usd',is_error:true,result:'',total_cost_usd:0.51,permission_denials:[]}]);
-  expect(cause(r)).toBe('budget');expect((r.stopped as FenceStop).costUsd).toBe(0.51);
- });
  it('every accepted tool event asks for the folder to be checked',()=>{
   const r=run([init(),assistantTool('t1','Read',{file_path:path.join(cwd,'d1.png')}),assistantTool('t2','Read',{file_path:path.join(cwd,'d2.png')}),done()]);expect(r.tools()).toBe(2);
  });

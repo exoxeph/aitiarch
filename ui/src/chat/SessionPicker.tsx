@@ -3,8 +3,8 @@ import {api,ApiError} from '../api.ts';
 import {CHAT_MESSAGES} from '../../shared/chat.ts';
 import {SESSION_REDACTION_NOTICE,SESSION_PICKER_NOTICES,type SessionKind} from '../../shared/ide-sessions.ts';
 import {filterSessions,moveRow,redactedParts,relativeTime,sessionChoices,sessionChip,toggleSession,tokenCount,type PickedSession} from './session-picker-model.ts';
-interface Preview {sources:{id:string;label:string;text:string}[];estimatedTokens:number;budget:number}
-export function SessionPicker({path,selected,onChange,disabled,budget}:{path:string;selected:PickedSession[];onChange:(rows:PickedSession[])=>void;disabled:boolean;budget:number}){
+interface Preview {sources:{id:string;label:string;text:string}[];estimatedTokens:number}
+export function SessionPicker({path,selected,onChange,disabled}:{path:string;selected:PickedSession[];onChange:(rows:PickedSession[])=>void;disabled:boolean}){
  const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[other,setOther]=useState(false),[rows,setRows]=useState<PickedSession[]>([]),[loading,setLoading]=useState(false),[notices,setNotices]=useState<string[]>([]),[expanded,setExpanded]=useState(false),[preview,setPreview]=useState<Preview|null>(null),[previewError,setPreviewError]=useState(''),[previewLoading,setPreviewLoading]=useState(false);
  const root=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null),filter=useRef<HTMLInputElement>(null),list=useRef<HTMLDivElement>(null);
  const visible=filterSessions(rows,query,other),choices=JSON.stringify(sessionChoices(selected));
@@ -13,7 +13,7 @@ export function SessionPicker({path,selected,onChange,disabled,budget}:{path:str
  useEffect(()=>{if(!open||!expanded)return;let live=true;setPreview(null);setPreviewError('');if(!selected.length){setPreviewLoading(false);return;}setPreviewLoading(true);api.chatCall<Preview>('session-preview',{path,context:JSON.parse(choices)}).then(data=>{if(live)setPreview(data);}).catch(e=>{if(live)setPreviewError(e instanceof ApiError&&e.code in CHAT_MESSAGES?CHAT_MESSAGES[e.code as keyof typeof CHAT_MESSAGES]:'Session preview could not be read. Nothing was sent.');}).finally(()=>{if(live)setPreviewLoading(false);});return()=>{live=false;};},[open,expanded,choices,path]);
  const enabled=()=>Array.from(list.current?.querySelectorAll<HTMLInputElement>('[data-session-row] input:not(:disabled)')??[]);
  const navigate=(current:HTMLInputElement|null,delta:number)=>{const inputs=enabled(),at=current?inputs.indexOf(current):-1;inputs[moveRow(at,delta,inputs.length)]?.focus();};
- const total=preview?.estimatedTokens??selected.reduce((n,r)=>n+r.session.estimatedTokens,0),summary=`${selected.length} selected - ~${tokenCount(total)} tokens of ${tokenCount(preview?.budget??budget)}`;
+ const total=preview?.estimatedTokens??selected.reduce((n,r)=>n+r.session.estimatedTokens,0),summary=`${selected.length} selected - ~${tokenCount(total)} tokens`;
  return <div className="session-context-add" ref={root}>
   {selected.map(row=><button type="button" className="chat-chip session-selected-chip" key={row.id} aria-label={`Remove ${sessionChip(row)}`} title="Remove session context" disabled={disabled} onClick={()=>onChange(selected.filter(r=>r.id!==row.id))}>{sessionChip(row)} <span aria-hidden="true">×</span></button>)}
   <button ref={trigger} type="button" className="chat-chip session-add" aria-expanded={open} aria-controls="session-picker" disabled={disabled} onClick={()=>setOpen(v=>!v)}><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M8 2v12M2 8h12"/></svg>Add context</button>

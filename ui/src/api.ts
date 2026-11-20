@@ -61,7 +61,7 @@ export interface PipelinePreview {surface:string;variant:string;segments:PromptS
 export class ApiError extends Error {
   status: number;
   code: string;
-  /** The rest of the server's error body (for a budget refusal: the numbers). */
+  /** The rest of the server's error body. */
   detail: any;
   constructor(status: number, code: string, message: string, detail?: any) {
     super(message);
@@ -200,11 +200,11 @@ export const api = {
   },
   /** The one conversation API: "@" picker matches, the plan card for given attachments, and approving exactly that card. */
   /** What a conversation was approved for, as the server would honour it now; null when nothing (or a grant it would refuse). For the chips only: the server decides every turn. */
-  conversationGrant:(id:string)=>ok<{grant:{profile:import('../shared/profile.ts').Profile;files:string[];repo:boolean;diagrams:boolean;diagramNote?:string;budgetUsd:number}|null}>('GET','/api/conversation/grant?id='+encodeURIComponent(id)),
+  conversationGrant:(id:string)=>ok<{grant:{profile:import('../shared/profile.ts').Profile;files:string[];repo:boolean;diagrams:boolean;diagramNote?:string;budgetUsd?:number}|null}>('GET','/api/conversation/grant?id='+encodeURIComponent(id)),
   conversationFiles:(q:string)=>ok<{files:string[];notes:string[]}>('GET',`/api/conversation/files?q=${encodeURIComponent(q)}`),
   conversationPlan:(body:ConversationBody&{budgetUsd?:number})=>ok<import('../server/harness/conversation.ts').ConversationPlan>('PUT','/api/conversation/plan',body),
   conversationApprove:(body:ConversationBody&{budgetUsd?:number;hash:string})=>ok<{grant:unknown}>('PUT','/api/conversation/approve',body),
-  /** A note's chat. With `session`, the same record but with that conversation's counters in `usage` (a conversation has its own budget). */
+  /** A note's chat. With `session`, the same record but with that conversation's counters in `usage`. */
   chat:(path:string,session?:string)=>ok<ChatSnapshot>('GET',`/api/chat?path=${encodeURIComponent(path)}${session?'&session='+encodeURIComponent(session):''}`),
   chatCall:<T,>(action:string,body:unknown)=>ok<T>('PUT','/api/chat/'+action,body),
   /** Harness chat sessions for a note: whether they are on (the Claude Code CLI is configured) and the list, most recent first. */

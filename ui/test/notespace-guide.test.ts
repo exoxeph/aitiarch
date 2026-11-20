@@ -6,7 +6,6 @@ import {investigateInstruction} from '../server/harness/investigate.ts';
 import {turnPrompt} from '../server/providers/tool-less.ts';
 import {estimateTokens} from '../server/chat/context.ts';
 import {validateProductResult} from '../server/product-validation.ts';
-import {DEFAULT_PIPELINE_CONFIG as defaults} from '../shared/pipeline-config.ts';
 
 const heading='Aitiarch notespace (app instructions)';
 const base:Request={id:'guide-fixture',action:'ask',question:'Explain the order of events.',selection:'',note:'Synthetic note.',decisions:[],turns:[]};
@@ -71,10 +70,9 @@ it.each(['claude','codex'] as const)('keeps rich answer text and verbatim claims
  expect(()=>validate({claims:[{...claim,quote:'changed'}]})).toThrow(expect.objectContaining({record:expect.objectContaining({rule:'claim_quote_exact'})}));
 });
 
-it('the actual chat budget input includes the guide and leaves room in the default request reserve',()=>{
+it('the actual chat input includes the guide',()=>{
  const packet=JSON.stringify(prepareRequest({...base,chat:true}));
  const withoutGuide=packet.replace(JSON.stringify(heading+guide(chatInstruction({}))).slice(1,-1),'');
  const tokens=estimateTokens(packet);
  expect(tokens).toBeGreaterThan(estimateTokens(withoutGuide));
- expect(tokens+defaults.estimates.replyAllowance).toBeLessThan(defaults.chat.requestReserve);
 });

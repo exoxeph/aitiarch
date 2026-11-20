@@ -13,7 +13,7 @@ import type {InvestigateUsage} from '../../shared/usage.ts';
 import {investigateLine} from './investigate-usage.ts';
 import {whyRule,whyText} from '../../shared/chat-why.ts';
 import {nodeById} from '../../shared/pipeline-nodes.ts';
-import {CHAT_MESSAGES,type BudgetDetail,type ChatErrorCode,type ChatEvent,type ChatMessage,type ChatReview,type ChatUsage} from '../../shared/chat.ts';
+import {CHAT_MESSAGES,type ChatErrorCode,type ChatEvent,type ChatMessage,type ChatReview} from '../../shared/chat.ts';
 import {clipboardImages,ComposerImages,ReviewedImages,ImageInterpretationNotice,SentImages,useChatImages,type ImagePreview} from './ImageAttachments.tsx';
 import {SESSION_NOTICES} from '../../shared/ide-sessions.ts';
 import {SessionPicker} from './SessionPicker.tsx';
@@ -28,9 +28,9 @@ import {editorInfo,sameEditorContext,type EditorContext} from '../../shared/edit
 import {linesText,noteChangedText,noteChipText,selectionChipText} from './editor-chips.ts';
 import {diagramsIn} from '../../shared/diagram-refs.ts';
 import {ensurePictures} from '../diagrams/diagram-images.ts';
-import {openedText,reviewDiagramsText,turnCostText,unavailableText,withheldText} from './diagram-words.ts';
+import {openedText,reviewDiagramsText,unavailableText,withheldText} from './diagram-words.ts';
 import {readConversationChoice,writeConversationChoice,type ConversationChoice} from './conversation-choice.ts';
-import {applyEvent,buildContext,chipEstimate,errorText,formatCount,fromStored,newTurnId,previewText,usageLine,ECHO_LABEL,UNSTRUCTURED_LABEL,type Turn} from './chat-model.ts';
+import {applyEvent,buildContext,chipEstimate,errorText,formatCount,fromStored,newTurnId,previewText,ECHO_LABEL,UNSTRUCTURED_LABEL,type Turn} from './chat-model.ts';
 import {ReplyNotes} from './ReplyNotes.tsx';
 import {LiveMarkdown} from '../ink/LiveMarkdown.tsx';
 import {ChatSessions} from './ChatSessions.tsx';
@@ -39,7 +39,7 @@ import {PlanCard} from './PlanCard.tsx';
 import {ReviewedHistory} from './ReviewedHistory.tsx';
 import {NativePlanCard} from './NativePlanCard.tsx';
 import {providerName} from './council-view.ts';
-import {APPROVAL_NOTICE,OVER_CAP_TEXT,isAnswerer,isNativeAnswerer,nativeUsageText,councilMemoryText,type Answerer} from './normal-provider.ts';
+import {APPROVAL_NOTICE,isAnswerer,isNativeAnswerer,councilMemoryText,type Answerer} from './normal-provider.ts';
 import {FILE_REFUSAL_TEXT,addChip,chipsFromGrant,attachmentsOf,autoName,blockedByRefusals,chipKey,isLegacyInvestigation,isPlaceholder,markRefused,needsCard,refusalText,routeOf,waitText,type AttachmentChip,type Route} from './conversation-model.ts';
 import {applyInvestigate,formatElapsed,fromStoredTurn,startTurn,toolCalls} from './investigate-model.ts';
 import type {InvestigateEvent} from '../../server/harness/investigate.ts';
@@ -90,7 +90,7 @@ export function ReviewCard({review,onSend,onCancel,images=[]}:{review:ChatReview
   return local?[{...image,src:local.src}]:[];
  })??[];
  const imagesReady=!review.images||reviewedImages.length===review.images.images.length;
- const recipient=providerName(review.provider??review.normalPlan?.providers[0]??'claude');
+ const recipient=providerName(review.provider??review.normalPlan?.provider??'claude');
  useEffect(()=>{send.current?.focus();},[]);
  return <section className="chat-review" aria-label="What will be sent">
   <h3>Review — nothing sent yet</h3>
@@ -104,7 +104,7 @@ export function ReviewCard({review,onSend,onCancel,images=[]}:{review:ChatReview
 }
 
 function ChatReviewDetails({review,images=[]}:{review:ChatReview;images?:readonly ImagePreview[]}){
- const recipient=providerName(review.provider??review.normalPlan?.providers[0]??'claude');
+ const recipient=providerName(review.provider??review.normalPlan?.provider??'claude');
  return <>
   <dl>
    <dt>Your question</dt><dd>{review.question}</dd>
@@ -124,7 +124,6 @@ function ChatReviewDetails({review,images=[]}:{review:ChatReview;images?:readonl
   {review.images&&<ReviewedImages images={images}/>}
   <details className="chat-review-source"><summary>Instructions {recipient} gets</summary><pre>{review.instruction}</pre></details>
   <p className="chat-review-total">About {formatCount(review.estimatedTokens)} {review.images?'text tokens':'tokens in all'}</p>
-  {review.budget&&<p className="chat-review-budget">Budget: {formatCount(review.budget.spent)} used + about {formatCount(review.budget.next)} for this message of {formatCount(review.budget.budget)}{review.budget.spent+review.budget.next>review.budget.budget?'. This will not fit; the send will be refused.':'.'}</p>}
   {review.ephemeral&&<><p>{SESSION_NOTICES.privacy}</p><details><summary>Recent messages included</summary>{review.history.map(t=><div key={t.id}><pre>{t.user}</pre><pre>{t.assistant}</pre></div>)}</details></>}
  </>;
 }
@@ -166,7 +165,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
  const [councilRuns,setCouncilRuns]=useState<CouncilRun[]>([]);
  const [councilProviders,setCouncilProviders]=useState<string[]>([]);
  const persona=useNodeSettings('chat');
- const [usage,setUsage]=useState<ChatUsage|null>(null),[persistence,setPersistence]=useState<'private'|'memory'>('memory'),[notice,setNotice]=useState(''),[adding,setAdding]=useState<string|null>(null);
+ const [persistence,setPersistence]=useState<'private'|'memory'>('memory'),[notice,setNotice]=useState(''),[adding,setAdding]=useState<string|null>(null);
  const imageDraft=useChatImages(setupView,setNotice);
  const sentAt=useRef(0),input=useRef<HTMLTextAreaElement>(null),log=useRef<HTMLDivElement>(null),abort=useRef<AbortController|null>(null),alive=useRef(true);
  const [pickedSessions,setPickedSessions]=useState<PickedSession[]>([]),[ctxOpen,setCtxOpen]=useState(false),[hoverThreads,setHoverThreads]=useState(false);
@@ -203,7 +202,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
   api.conversationGrant(conversation).then(r=>{if(off)return;const restored=chipsFromGrant(r.grant);setAttach(list=>list.some(c=>c.kind==='file'||c.kind==='repo')?list:[...list,...restored]);}).catch(()=>{});
   return()=>{off=true;};},[conversation]);
  useEffect(()=>{let off=false;api.investigateRepo().then(r=>{if(!off)setRepo(r.repo);}).catch(()=>{});return()=>{off=true;};},[]);
- // What Investigate has used in this notebook, from the ledger: its own line, never part of the chat budget above it. Read again after each turn.
+ // What Investigate has used in this notebook, from the ledger: its own line, displayed under the composer. Read again after each turn.
  const [inv,setInv]=useState<InvestigateUsage|null>(null);
  useEffect(()=>{let off=false;api.usage().then(u=>{if(!off)setInv(u.investigate??null);}).catch(()=>{});return()=>{off=true;};},[path,invRefresh,turns.filter(t=>t.status==='complete').length]);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;abort.current?.abort();};},[]);
@@ -225,7 +224,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
     if(h.status==='rejected'&&i.status==='rejected'){const e=h.reason;if(e instanceof ApiError&&e.status===409){setNotice('That conversation no longer exists.');onConversation('',path);}else setNotice('This conversation could not be loaded.');return;}
     const chat:Turn[]=[];
     if(h.status==='fulfilled'){const known=new Map(questions);for(const [id,q] of Object.entries(h.value.questions))if(!known.has(id))known.set(id,q);
-     chat.push(...fromStored(h.value.messages,known).map(t=>({...t,at:t.message?.at})));setUsage(h.value.usage);setPersistence(h.value.persistence.enabled?'private':'memory');}
+     chat.push(...fromStored(h.value.messages,known).map(t=>({...t,at:t.message?.at})));setPersistence(h.value.persistence.enabled?'private':'memory');}
     const investigated:Turn[]=i.status==='fulfilled'?i.value.turns.map(s=>({id:s.id,question:s.question,status:'complete' as const,text:'',profile:'investigate' as const,inv:fromStoredTurn(s),at:s.at})):[];
     settle([...chat,...investigated].sort((a,b)=>(Date.parse(a.at??'')||0)-(Date.parse(b.at??'')||0)));});
    return()=>{off=true;};
@@ -233,7 +232,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
   // The one-off chat's questions are only what this page remembers; an older reply that carries no session id but belongs to a conversation (its question was kept) is not the one-off chat's.
   Promise.all([api.chat(path),api.harnessQuestions(path).catch(()=>({questions:{} as Record<string,string>}))]).then(([s,h])=>{if(off)return;
    const ofConversations=new Set(Object.keys(h.questions));
-   settle(fromStored(s.messages.filter(m=>!m.session&&!ofConversations.has(m.id)),questions));setUsage(s.usage);setPersistence(s.persistence.enabled?'private':'memory');})
+   settle(fromStored(s.messages.filter(m=>!m.session&&!ofConversations.has(m.id)),questions));setPersistence(s.persistence.enabled?'private':'memory');})
    .catch(()=>{if(!off)setNotice('This note’s chat could not be loaded.');});
   return()=>{off=true;};
  },[path,conversation]);
@@ -254,7 +253,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
  // While Threads is hovered, focused or previewed (and on), the AI thought cards in the margin say "Sent to chat": that is what this option means.
  const showThreads=ctxOpen&&(hoverThreads||peek==='threads')&&!!chips.find(c=>c.id==='threads')?.on;
  useEffect(()=>{if(!showThreads)return;const cards=Array.from(document.querySelectorAll<HTMLElement>('.thought-blob'));cards.forEach(el=>el.setAttribute('data-in-chat','true'));return()=>cards.forEach(el=>el.removeAttribute('data-in-chat'));},[showThreads]);
- const fail=(id:string,code:ChatErrorCode,budget?:BudgetDetail)=>setTurns(t=>applyEvent(t,{type:'error',id,code,...(budget?{budget}:{})}));
+ const fail=(id:string,code:ChatErrorCode)=>setTurns(t=>applyEvent(t,{type:'error',id,code}));
  /** A turn really goes: its conversation, if it still has its placeholder name and no message, is named after this question (a name the person chose is kept). */
  const startStreaming=(id:string,question?:string|null)=>{
   setTurns(t=>t.map(x=>x.id===id?{...x,status:'streaming' as const,sentAt:Date.now()}:x));setNow(Date.now());
@@ -278,18 +277,18 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
     if(event.type==='start'&&review.images)imageDraft.clear();
     if(event.type==='complete'||event.type==='error')finished=true;
     setTurns(t=>applyEvent(t,event));
-    if(event.type==='complete'){setUsage(event.usage);setPersistence(event.persistence);}
+    if(event.type==='complete'){setPersistence(event.persistence);}
    },controller.signal);
    if(!finished&&alive.current)fail(id,'provider_failed');
   }catch(e){
    if(!alive.current||controller.signal.aborted)return;
-   if(e instanceof ApiError&&e.code==='plan_required'&&review.normalPlan){ // Codex or Kiro: the server withdrew or never had the approval (for example after a turn over its cap). Show its card again; never send around it.
+   if(e instanceof ApiError&&e.code==='plan_required'&&review.normalPlan){ // Codex or Kiro: the server needs consent for the reviewed provider. Show its card again; never send around it.
     setTurns(t=>t.map(x=>x.id===id?{...x,status:'review' as const}:x));setNativeCard({id,question:review.question,review,notice:APPROVAL_NOTICE});return;
    }
    if(e instanceof ApiError&&(e.code==='plan_required'||e.code==='grant_mismatch')&&conversation){ // the server says this needs the card: show it, never send around it
     setTurns(t=>t.map(x=>x.id===id?{...x,status:'review' as const}:x));await showPlan({id,question:review.question,route:'chat',attachments:{notes:noteIdsOf(attachmentsOf(attach)),files:[],repo:false},review,notice:refusalText(e.code)});return;
    }
-   fail(id,e instanceof ApiError&&knownCode(e.code)?e.code:'provider_failed',e instanceof ApiError?e.detail?.budget:undefined);
+   fail(id,e instanceof ApiError&&knownCode(e.code)?e.code:'provider_failed');
    if(review.images&&e instanceof ApiError){setNotice(e.message);setDraft(review.question);}
   }finally{abort.current=null;if(alive.current)setBusy(false);setListRefresh(n=>n+1);}
  };
@@ -319,7 +318,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
     }
     if(event.type==='complete'||event.type==='error')finished=true;
     setTurns(t=>applyEvent(t,{...event,id} as ChatEvent));
-    if(event.type==='complete'){const c=event as Extract<ChatEvent,{type:'complete'}>;setUsage(c.usage);setPersistence(c.persistence);}
+    if(event.type==='complete'){const c=event as Extract<ChatEvent,{type:'complete'}>;setPersistence(c.persistence);}
    },controller.signal);
    if(!finished&&alive.current)setTurns(t=>t.map(x=>x.id!==id?x:x.inv?{...x,status:'complete',inv:applyInvestigate(x.inv,{type:'error',code:'cancelled'})}:x));
    if(!finished&&alive.current&&profile!=='investigate')fail(id,'provider_failed');
@@ -328,7 +327,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
    if(e instanceof ApiError&&e.detail?.plan){setTurns(t=>t.map(x=>x.id===id?{...x,status:'review' as const}:x));await showPlan({id,question,route:routeOf(a,true),attachments:a,plan:e.detail.plan,notice:refusalText(e.code)});return;}
    if(e instanceof ApiError&&e.code==='file_refused'&&Array.isArray(e.detail?.files)){setAttach(c=>markRefused(c,e.detail.files));setTurns(t=>t.filter(x=>x.id!==id));setDraft(question);setNotice(refusalText('file_refused'));return;}
    if(e instanceof ApiError&&!knownCode(e.code)){setTurns(t=>t.filter(x=>x.id!==id));setDraft(question);setNotice(e.code in {plan_required:1,grant_mismatch:1,no_repo:1,attachments:1}?refusalText(e.code):e.message);return;}
-   fail(id,e instanceof ApiError&&knownCode(e.code)?e.code:'provider_failed',e instanceof ApiError?e.detail?.budget:undefined);
+   fail(id,e instanceof ApiError&&knownCode(e.code)?e.code:'provider_failed');
   }finally{abort.current=null;if(alive.current)setBusy(false);setInvRefresh(n=>n+1);setListRefresh(n=>n+1);}
  };
  /** The person approved the card: the server grants exactly that card (or says it changed), then the turn goes. */
@@ -336,7 +335,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
   const p=planCard;if(!p)return;setBusy(true);setNotice('');
   try{await api.conversationApprove({...body(p.attachments),budgetUsd:p.plan.budgetUsd,hash:p.plan.hash});}
   catch(e){if(e instanceof ApiError&&e.detail?.plan){setPlanCard({...p,plan:e.detail.plan,notice:refusalText(e.code)});setAttach(a=>markRefused(a,e.detail.plan.files));}else setPlanCard({...p,notice:e instanceof ApiError?refusalText(e.code):'The plan could not be approved.'});setBusy(false);return;}
-  setPlanCard(null);setCapUsd(p.plan.budgetUsd);
+  setPlanCard(null);if(p.route==='investigate')setCapUsd(p.plan.budgetUsd??null);
   if(p.route==='investigate'){await runConversation(p.id,p.question,p.attachments);return;}
   if(p.review){if(blockSend(p.review)){setPending(p.review);setBusy(false);return;}await send(p.review,false);return;}
   setBusy(false);
@@ -344,8 +343,8 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
  /** Codex or Kiro: the server grants exactly the plan it computed for this conversation and provider (or says it changed), then the turn goes. */
  const approveNative=async()=>{
   const c=nativeCard;if(!c?.review.normalPlan)return;setBusy(true);setNotice('');
-  try{await api.councilApprove(c.review.normalPlan);}
-  catch(e){setNativeCard({...c,notice:e instanceof ApiError&&e.code==='plan_changed'?'The plan changed. Cancel, then ask again to review it.':'The plan could not be approved. Nothing was sent.'});setBusy(false);return;}
+  try{await api.chatCall('approve-provider',{reviewId:c.review.reviewId,hash:c.review.normalPlan.hash});}
+  catch(e){setNativeCard({...c,notice:e instanceof ApiError&&e.code==='stale_review'?'The review changed. Cancel, then ask again to review it.':'The plan could not be approved. Nothing was sent.'});setBusy(false);return;}
   setNativeCard(null);
   if(blockSend(c.review)){setPending(c.review);setBusy(false);return;}
   await send(c.review,false);
@@ -393,7 +392,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
   if(route==='investigate'){
    const b={conversationId:conv,path,...(openPath?{openNote:openPath}:{}),attachments:{...a,notes:noteIdsOf(a)}};
    let plan:ConversationPlan;try{plan=await api.conversationPlan(b);}catch(e){setNotice(e instanceof ApiError?refusalText(e.code):'The plan could not be prepared. Nothing was sent.');setTurns(t=>t.filter(x=>x.id!==id));setDraft(question);setBusy(false);return;}
-   const marked=markRefused(attach,plan.files);setAttach(marked);setCapUsd(plan.budgetUsd);
+   const marked=markRefused(attach,plan.files);setAttach(marked);setCapUsd(plan.budgetUsd??null);
    if(needsCard({route,plan})||blockedByRefusals(marked)){setPlanCard({plan,id,question,route,attachments:a});setBusy(false);return;}
    await runConversation(id,question,a);return;
   }
@@ -402,7 +401,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
   try{
    const notes=noteIdsOf(a),fromMap=notes.length?[{moduleId:'other-notes' as const,ids:notes}]:[];
    const review=await api.chatCall<ChatReview>('review',{id,path,question,context:[...context,...fromMap,...sessionChoices(pickedSessions)],...(selection?{selection}:{}),...(conv?{session:conv}:{}),...(info?{editor:info}:{}),...(imageIds.length?{imageIds}:{})});
-   if(review.normalPlan&&review.needsPlan){setNativeCard({id,question,review,...(turns.some(x=>x.message?.overCap)?{notice:APPROVAL_NOTICE}:{})});setBusy(false);return;} // Codex or Kiro: its own approval card, never Claude's
+   if(review.normalPlan&&review.needsPlan){setNativeCard({id,question,review});setBusy(false);return;} // Codex or Kiro: its own approval card, never Claude's
    if(needsCard({route,review})){await showPlan({id,question,route,attachments:{...a,files:[],repo:false},review});return;}
    if(blockSend(review)){setPending(review);setBusy(false);return;}
    await send(review,false);
@@ -477,7 +476,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
    </span>}
    <span className="chat-context-help">Threads are the AI thoughts in this note’s margin, with their replies. Point at Threads to see which cards go.</span>
    <span className="chat-context-total">About {formatCount(total)} tokens of context</span>
-   {path&&<SessionPicker key={path} path={path} selected={pickedSessions} onChange={setPickedSessions} disabled={composing} budget={usage?.tokenBudget??50000}/>}
+   {path&&<SessionPicker key={path} path={path} selected={pickedSessions} onChange={setPickedSessions} disabled={composing}/>}
    {peek&&<div className="chat-peek" role="region" aria-label={`Preview of ${chips.find(c=>c.id===peek)?.label}`}><pre>{previewText(peekText[peek],1200)}</pre></div>}
    </div>}
   </div>
@@ -489,7 +488,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
      <div className="chat-message chat-you" data-from="you"><span className="chat-who">You</span>{t.question?<p>{t.question}</p>:<p className="chat-gone">Question unavailable after reload.</p>}</div>
      {t.status==='review'&&planCard&&planCard.id===t.id&&<>{planCard.notice&&<p className="chat-notice chat-plan-notice" role="alert">{planCard.notice}</p>}
       <PlanCard plan={planCard.plan} resume={planCard.resume} busy={busy} onApprove={()=>void approvePlan()} onReplan={b=>void replanCard(b)} onCancel={cancelPlan}/></>}
-     {t.status==='review'&&nativeCard&&nativeCard.id===t.id&&nativeCard.review.normalPlan&&<NativePlanCard plan={nativeCard.review.normalPlan} safetyLabel={safety[nativeCard.review.normalPlan.providers[0]]??''} notice={nativeCard.notice} busy={busy} onApprove={()=>void approveNative()} onCancel={cancelNative}/>}
+     {t.status==='review'&&nativeCard&&nativeCard.id===t.id&&nativeCard.review.normalPlan&&<NativePlanCard plan={nativeCard.review.normalPlan} safetyLabel={safety[nativeCard.review.normalPlan.provider]??''} notice={nativeCard.notice} busy={busy} onApprove={()=>void approveNative()} onCancel={cancelNative}/>}
      {t.status==='review'&&pending&&pending.requestId===t.id&&<ReviewCard key={pending.reviewId} review={pending} images={imageDraft.images} onSend={(confirmedImages,confirmedSkills)=>void send(pending,true,confirmedImages,confirmedSkills)} onCancel={()=>{imageDraft.clear();cancelReview();}}/>}
      {t.sendReview&&t.status!=='review'&&<details className="send-details"><summary>{t.status==='streaming'?sendSummary(t.sendReview.sources.map(source=>source.label).join(', ')||'Question only',t.sendReview.images?.images.length??0):'Send details'}</summary><ChatReviewDetails review={t.sendReview}/></details>}
      {t.inv?<>
@@ -506,9 +505,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
      {t.status==='complete'&&<div className="chat-message chat-ai" data-from="ai" data-provider={t.message?.provider}><span className="chat-who">{aiLabel(t.message?.provider)} · {reportedModelLabel(t.message?.model)}</span><ReplyMarkdown text={t.text} profile={profileForRole("normal-chat",t.message?.persona)}/>{t.message?.unstructured&&<p className="chat-unstructured">{UNSTRUCTURED_LABEL}</p>}{t.message?.echo&&<p className="chat-flag chat-echo">{ECHO_LABEL}</p>}
       <ImageInterpretationNotice shown={t.message?.imageInterpretation}/>
       {t.message?.sentImages&&<SentImages images={t.message.sentImages}/>}
-      {t.message&&<ReplyNotes message={t.message} question={t.question} busy={composing} onAskAgain={q=>void submit(q)} note={asked(t.message)}/>}<UsedSkills names={t.message?.skills}/>{t.message?.costUsd!==undefined&&<p className="chat-turn-cost">{turnCostText(t.message.costUsd)}</p>}
-      {isNativeAnswerer(t.message?.provider)&&nativeUsageText(t.message?.nativeUsage)&&<p className="chat-turn-cost" data-usage="native">{nativeUsageText(t.message?.nativeUsage)}</p>}
-      {t.message?.overCap&&<p className="council-calm council-overcap" role="alert" data-notice="over-cap"><span aria-hidden="true">!</span> {t.message.warning??OVER_CAP_TEXT}</p>}
+      {t.message&&<ReplyNotes message={t.message} question={t.question} busy={composing} onAskAgain={q=>void submit(q)} note={asked(t.message)}/>}<UsedSkills names={t.message?.skills}/>
       {t.message?.insertionBlocked&&<p className="chat-warn" role="note"><span aria-hidden="true">⚠ </span>{t.message.imageInterpretation?'This image reply is kept in memory only.':t.message.ephemeral?SESSION_NOTICES.privacy:errorText('secrets_blocked')}</p>}
       <div className="chat-message-tools"><button type="button" className="chat-add" aria-label="Add to note" title={t.message?.imageInterpretation?'Image replies stay in chat':t.message?.insertionBlocked?errorText('secrets_blocked'):'Add this reply to the note'} disabled={!!t.message?.insertionBlocked||adding===t.id} onClick={()=>void add(t.id)}><i className="add-icon" aria-hidden="true"/></button></div></div>}
      {t.status==='error'&&t.error&&<div className="chat-error" role="alert"><p>{errorText(t.error.code,t.error.reason,t.error.errorName,t.error)}</p><button type="button" className="ghost" onClick={()=>setTurns(list=>list.filter(x=>x.id!==t.id))}>Dismiss</button><details className="chat-why"><summary>Why?</summary><div className="chat-why-text">{whyText({ruleId:t.error.ruleId,detail:t.error.detail},t.error.code)}</div>{(()=>{const node=nodeById(whyRule(t.error.ruleId,t.error.code)?.nodeId);return node&&onShowOnPipeline?<button type="button" className="ghost chat-why-link" data-why-link={node.id} onClick={()=>onShowOnPipeline(node.id)}>Show on pipeline</button>:null;})()}</details></div>}
@@ -582,7 +579,6 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
    </div>
   </form>
   <footer className="chat-foot">
-   <p className="chat-usage">{usage?(usage.session?'This conversation · ':'')+usageLine(usage):'No calls yet'}</p>
    {inv&&<p className="chat-inv-usage" data-usage="investigate">{investigateLine(inv)}</p>}
    {lastInv?.inv?.running&&<p className="inv-status" role="status" aria-label="Investigation progress"><span>{formatElapsed(now-lastInv.inv.startedAt)}</span><span>{toolCalls(lastInv.inv)} tool {toolCalls(lastInv.inv)===1?'call':'calls'}</span>{capUsd!==null&&<span>cost shown at the end · cap {money(capUsd)}</span>}</p>}
    {persistence==='memory'&&turns.some(t=>t.status==='complete'&&t.message&&!t.message.ephemeral)&&<p className="chat-persist">Kept in memory only. <button type="button" className="ghost" title="Adds an ignore rule so this chat can be saved privately beside the note" onClick={()=>void keep()}>Keep on disk privately</button></p>}

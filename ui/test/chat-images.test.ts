@@ -157,7 +157,7 @@ it.each([['claude','synthetic-vision'],['claude',null],['codex','synthetic-visio
   setup.roles['normal-chat']='codex';setup.providers.codex.enabled=true;setup.providers.codex.model=selection.model;
   await saveMachineSetup(config,setup);
   const snapshot=await registry.snapshot(config);
-  const options={answerer:provider,cap:DEFAULT_PIPELINE_CONFIG.council.caps.codex,snapshot};
+  const options={answerer:provider,snapshot};
   expect(await normalChatTurn(request,[adapter],undefined,options)).toMatchObject({status:'ok'});
   const plain=await read();
   const result=await normalChatTurn(request,[adapter],undefined,{...options,images});
@@ -359,10 +359,9 @@ it('requires fresh image consent at the HTTP boundary even after enabling text b
   const conversation=await (await putAt('harness/sessions/new',{mode:'chat',path:'fixture.md',label:'Synthetic images'})).json();
   const native=await (await put('review',{id:'codex-image',path:'fixture.md',question:'Synthetic question',context:[],session:conversation.id,imageIds})).json();
   expect(native).toMatchObject({provider:'codex',needsPlan:true,images:{provider:'codex',model:'synthetic-vision'}});
-  expect((await putAt('council/plan',{...native.normalPlan,approve:true})).status).toBe(200);
+  expect((await put('approve-provider',{reviewId:native.reviewId,hash:native.normalPlan.hash})).status).toBe(200);
   const codexEvents=await (await put('send',{reviewId:native.reviewId,confirmed:true,confirmImages:true,imageIds})).text();
   expect(codexEvents).toContain('"imageInterpretation":true');
-  expect(codexEvents).toContain(`"estimated":${native.normalPlan.caps.codex.amount}`);
   expect(codexEvents).toContain('"unreportedCalls":1');
  }finally{watcher.stop();await app.close();}
 });

@@ -1,6 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {MAX_DIAGRAMS_NAMED,diagramFileName,diagramNumberOf,diagramsIn} from '../shared/diagram-refs.ts';
-import {openedText,reviewDiagramsText,stoppedText,turnCostText,unavailableText,withheldText} from '../src/chat/diagram-words.ts';
+import {errorText} from '../src/chat/chat-model.ts';
+import {openedText,reviewDiagramsText,unavailableText,withheldText} from '../src/chat/diagram-words.ts';
 import {FENCE_CODES,FENCE_WORDS,TESTED_CLI_VERSION} from '../shared/diagram-fence.ts';
 
 // The diagrams of a note: numbered by the note's own text. A conversation may open their pictures, copied as d<n>.png; the chat words what it may open, what it opened and why a turn stopped.
@@ -49,19 +50,17 @@ describe('the copies of a diagram',()=>{
 });
 
 describe('what the chat says about diagrams',()=>{
- it('says in the review which diagrams Claude may open and the cap, and nothing when there are none',()=>{
-  expect(reviewDiagramsText({diagrams:[{n:1,title:'claude-design'},{n:2,title:'archify'}],diagramCapUsd:0.5})).toBe("Claude may open these diagrams: D1 'claude-design', D2 'archify' (up to $0.50)");
-  expect(reviewDiagramsText({diagrams:[{n:3,title:'flow'}],diagramCapUsd:0.25})).toBe("Claude may open this diagram: D3 'flow' (up to $0.25)");
+ it('says in the review which diagrams Claude may open and nothing when there are none',()=>{
+  expect(reviewDiagramsText({diagrams:[{n:1,title:'claude-design'},{n:2,title:'archify'}]})).toBe("Claude may open these diagrams: D1 'claude-design', D2 'archify'");
+  expect(reviewDiagramsText({diagrams:[{n:3,title:'flow'}]})).toBe("Claude may open this diagram: D3 'flow'");
   expect(reviewDiagramsText({diagrams:[]})).toBeNull();expect(reviewDiagramsText({})).toBeNull();
   expect(withheldText({n:4,title:'keys',why:'looks like a secret'})).toBe("D4 'keys' withheld: looks like a secret.");
   expect(unavailableText({n:3,title:'Diagram 3',why:'no picture yet'})).toBe("Could not open D3 'Diagram 3': no picture yet");expect(unavailableText({n:7,title:'',why:'not in this note'})).toBe('Could not open D7: not in this note');
  });
- it('shows a Read as "Opened D1 \'title\'", the turn cost, and a stopped turn with its cause',()=>{
+ it('shows a Read as "Opened D1 \'title\'" and a stopped turn with its cause',()=>{
   expect(openedText({n:1,title:'claude-design'})).toBe("Opened D1 'claude-design'");
-  expect(turnCostText(0.0123)).toBe('This turn cost $0.012');expect(turnCostText(0.25)).toBe('This turn cost $0.25');
-  expect(stoppedText('budget',0.5,0.52)).toBe('The turn reached its cost cap of $0.50, so it was stopped. Nothing from it was kept.');
-  expect(stoppedText('outside_path',undefined,0.01)).toBe(`The turn was stopped: ${FENCE_WORDS.outside_path}. Nothing from it was kept. It had cost $0.010.`);
-  for(const c of FENCE_CODES)expect(stoppedText(c,0.5)).toMatch(/stopped/);
+  expect(errorText('provider_failed',undefined,undefined,{fence:'outside_path'})).toBe(`The turn was stopped: ${FENCE_WORDS.outside_path}. Nothing from it was kept.`);
+  for(const c of FENCE_CODES)expect(errorText('provider_failed',undefined,undefined,{fence:c})).toMatch(/stopped/);
   expect(TESTED_CLI_VERSION).toBe('2.1.205');
  });
 });

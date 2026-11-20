@@ -46,24 +46,12 @@ describe('the cause of a stopped request, in the runtime',()=>{
   expect(errorOf(events)).toMatchObject({code:'cancelled',cause:'server_shutdown'});
   expect((await failures(p.root)).map(e=>e.cause)).toEqual(['server_shutdown']);
  });
- it('budget_gate: a reply that outgrows the budget part-way is ended, reported as the budget, never kept',async()=>{
-  const p=await project();
-  const runtime=new ChatRuntime(p.store,p.ink,new ChatStore(p.root),provider(async(_r,o)=>{for(let i=0;i<400;i++){if(o.signal?.aborted)throw new ProviderError('cancelled');o.onTextDelta?.('word '.repeat(40));await new Promise(r=>setTimeout(r,1));}}),[]);
-  await runtime.settings('fixture.md',{tokenBudget:5000,rollingRequestCap:12}); // room for the message and its reply allowance, then about 1,900 tokens of reply
-  const review=await runtime.review(input('m-budget')),events:ChatEvent[]=[];
-  await runtime.send({reviewId:review.reviewId,confirmed:true},e=>events.push(e));
-  const err=errorOf(events);expect(err).toMatchObject({code:'budget_reached',cause:'budget_gate'});expect(err!.budget).toMatchObject({budget:5000});
-  expect(events.some(e=>e.type==='complete')).toBe(false);
-  expect((await failures(p.root)).map(e=>e.cause)).toEqual(['budget_gate']);
-  expect((await new ChatStore(p.root).read('fixture.md')).messages).toHaveLength(0);
-  await runtime.close();
- });
  it('an ordinary failure records no cause, and a cause is only ever one of the five',async()=>{
   const p=await project();
   const runtime=new ChatRuntime(p.store,p.ink,new ChatStore(p.root),provider(async()=>{throw new ProviderError('unsupported_cli');}),[]);
   const review=await runtime.review(input('m-plain')),events:ChatEvent[]=[];await runtime.send({reviewId:review.reviewId,confirmed:true},e=>events.push(e));
   expect(errorOf(events)!.cause).toBeUndefined();const [failed]=await failures(p.root);expect(failed).toBeDefined();expect(Object.hasOwn(failed,'cause')).toBe(false);
-  expect(ABORT_CAUSES).toEqual(['user_stop','server_shutdown','sse_limit','budget_gate','client_disconnect']);
+  expect(ABORT_CAUSES).toEqual(['user_stop','server_shutdown','sse_limit','client_disconnect']);
   expect(isAbortCause('user_stop')).toBe(true);expect(isAbortCause('something else')).toBe(false);expect(isAbortCause(undefined)).toBe(false);
   await runtime.close();
  });
@@ -119,6 +107,6 @@ describe('what the banner says',()=>{
   expect(cancelText('user_stop')).toContain('You pressed Stop');
   for(const cause of ABORT_CAUSES.filter(c=>c!=='user_stop')){const text=cancelText(cause);expect(text,cause).not.toContain('You pressed Stop');expect(text,cause).toContain('not by you pressing Stop');expect(text,cause).toContain('No partial reply was accepted.');}
   expect(cancelText()).not.toContain('You pressed Stop');expect(cancelText()).toContain('could not tell why');
-  expect(new Set(ABORT_CAUSES.filter(c=>c!=='user_stop').map(c=>cancelText(c))).size).toBe(4);
+  expect(new Set(ABORT_CAUSES.filter(c=>c!=='user_stop').map(c=>cancelText(c))).size).toBe(3);
  });
 });

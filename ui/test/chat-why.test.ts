@@ -65,13 +65,6 @@ it('provider_failed names the failure kind with provider code, exit code and opt
  const e=await turn('why-provider',()=>{const p=new ProviderError('provider_error');p.reason={kind:'exited',exitCode:3,detail:'CLI said '+SECRET};throw p;});
  expect(e).toMatchObject({code:'provider_failed',ruleId:'provider_failed.exited',nodeId:'provider-run'});expect(e.detail).toBe('provider code provider_error; exit code 3');expect(JSON.stringify(e.detail)).not.toContain(SECRET);
 });
-it('budget_reached part-way names the gate and gives only counts',async()=>{
- const f=await fixture();await f.runtime.settings(f.input.path,{tokenBudget:5000,rollingRequestCap:12});
- const review=await f.runtime.review({...f.input,id:'why-budget'}),events:ChatEvent[]=[],original=f.provider.invoke.bind(f.provider);
- f.provider.invoke=async(request,options)=>{options?.onTextDelta?.('a'.repeat(30000));return original(request,options);};
- try{await f.runtime.send({reviewId:review.reviewId,confirmed:true},e=>events.push(e));}finally{await f.runtime.close();}
- const e=events.at(-1) as ErrorEvent;expect(e).toMatchObject({code:'budget_reached',ruleId:'budget_reached.gate',nodeId:'token-budget'});expect(e.detail).toMatch(/^\d+ used, about \d+ for the next message, budget 5000 tokens$/);
-});
 it('a secret in the reply never reaches the detail, whichever rule fails',async()=>{
  const cases:[string,(r:Record<string,unknown>)=>Record<string,unknown>][]=[
   ['s-extra',r=>({...r,answer:SECRET,takeaway:SECRET})],['s-claims',r=>({...r,answer:SECRET,claims:[{quote:SECRET,sourceId:'N1',[SECRET]:SECRET}]})],
@@ -87,7 +80,7 @@ it('a detail is capped at 200 characters and control characters are removed, whe
  const clean=cleanDetail(dirty)!;expect(clean.length).toBeLessThanOrEqual(WHY_DETAIL_MAX);expect(clean).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/);expect(clean.startsWith('a b [31mc d e f')).toBe(true);
  expect(cleanDetail('   ')).toBeUndefined();expect(cleanDetail(42)).toBeUndefined();expect(cleanDetail({})).toBeUndefined();
  expect(safeName('takeaway')).toBe('takeaway');for(const bad of ['C:\\Users\\x\\note.md','a b','../x','x'.repeat(41),'',null,'<b>'])expect(safeName(bad),String(bad)).toBe('(unusual name)');
- const why=whyOfError('validation',new ChatError('validation',undefined,{ruleId:'validation.result_keys',nodeId:'reply-integrity',detail:'x'.repeat(900)}));expect(why.detail!.length).toBe(WHY_DETAIL_MAX);
+ const why=whyOfError('validation',new ChatError('validation',{ruleId:'validation.result_keys',nodeId:'reply-integrity',detail:'x'.repeat(900)}));expect(why.detail!.length).toBe(WHY_DETAIL_MAX);
  expect(whyText({ruleId:'validation.result_keys',detail:'x'.repeat(900)},'validation').length).toBeLessThanOrEqual('Blocked by: The reply carried a field Aitiarch does not accept ()'.length+WHY_DETAIL_MAX);
 });
 it('many unknown fields are listed by name, at most five, and a path or odd name is not repeated',async()=>{

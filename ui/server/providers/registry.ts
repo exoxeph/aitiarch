@@ -180,8 +180,6 @@ export class ProviderRegistry {
   };
   const council=()=>{
    const providers=fault?[]:this.providers.filter(p=>frozen.providers[p.id].enabled&&p.capabilities.council&&states.get(p.id)?.available&&(!frozen.councilParticipants||frozen.councilParticipants.includes(p.id)));
-   // Informational Council eligibility only: do not change the shared single-provider
-   // approval service used by normal chat, or its grants/budget rules.
    return {available:providers.length>=2,providers:Object.freeze(providers),reason:providers.length>=2?null:fault?'Machine setup could not be read. No providers were selected.':'Council needs at least two enabled, available providers. Normal chat can use one compatible provider.'};
   };
   const providerKey=(settings:MachineSetup,id:SetupProvider)=>versionKey(createHash('sha256').update(JSON.stringify(

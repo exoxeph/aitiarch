@@ -9,12 +9,13 @@ import {createCliAdapter} from '../server/providers/tool-less.ts';
 import {runTurn,type TurnAdapter,type TurnInput} from '../server/providers/turn.ts';
 import {createProvider} from '../server/providers/index.ts';
 import {ProviderReviews} from '../server/providers/invoked-review.ts';
+import {LedgerStore} from '../server/ledger-store.ts';
+import {QuestionStore} from '../server/harness/questions.ts';
 import {SessionIndex} from '../server/harness/session-index.ts';
 import {ClaudeSessionRunner} from '../server/harness/claude-session.ts';
 import {NormalChat} from '../server/chat/normal-answerer.ts';
 import {Store} from '../server/store.ts';import {InkStore} from '../server/ink-store.ts';import {ChatStore} from '../server/chat/store.ts';
 import {ChatRuntime} from '../server/chat/runtime.ts';import {FakeChatProvider} from '../server/chat/fake.ts';
-import {CouncilService} from '../server/council.ts';import {LedgerStore} from '../server/ledger-store.ts';import {QuestionStore} from '../server/harness/questions.ts';
 
 let dir:string;
 beforeEach(async()=>{dir=await mkdtemp(path.join(os.tmpdir(),'aitiarch-model-routing-'));vi.stubEnv('AITIARCH_CONFIG_DIR',dir);});
@@ -62,7 +63,7 @@ it('a model switch freezes and previews carried history before the fresh CLI tur
  const session=await index.create({mode:'chat',label:'Synthetic',note:'plan.md'});
  await index.selectNormalAnswerer(session.id,'claude',(await routing()).contextKey('normal-chat'));await index.touch(session.id);
  await preferences().put({role:'normal-chat',provider:'claude',selection:{model:'sonnet',effort:null}});
- const council=new CouncilService({store,ink,index,ledger:new LedgerStore(root),adapters:[adapter],routing}),normal=new NormalChat({index,questions,council,adapters:[adapter],routing});
+ const normal=new NormalChat({index,questions,root,adapters:[adapter],routing});
  const record=path.join(dir,'turns.jsonl'),runner=new ClaudeSessionRunner({command:process.execPath,prefixArgs:[path.resolve('test/fixtures/harness-cli.mjs'),'ok',record],dir:path.join(dir,'runner')});
  let pairs=[{question:'Original synthetic question.',answer:'Original synthetic final answer.'}];
  const runtime=new ChatRuntime(store,ink,new ChatStore(root),new FakeChatProvider(),[],undefined,{index,runner,questions,carried:async()=>pairs},undefined,normal);
@@ -78,11 +79,15 @@ it('normal-chat approval uses the normal-chat role override rather than the Coun
  const adapter:TurnAdapter={id:'codex',label:'Codex',safetyLabel:'contained',async *startTurn(){}};
  const setup=defaultMachineSetup();setup.providers.codex.enabled=true;setup.roles['normal-chat']='codex';setup.providers.codex.roles['normal-chat']={model:'normal-model',effort:null};setup.providers.codex.roles.council={model:'council-model',effort:null};await saveMachineSetup(dir,setup);
  const snapshot=await new ProviderRegistry([descriptorFromAdapter(adapter,{detect:async()=>({available:true,reason:null})})]).snapshot(dir);
- const normal=new NormalChat({index:{} as any,questions:{} as any,adapters:[],council:{plan:async(_input,s)=>{
-  const selected=s!.resolveParticipant('codex');expect(selected).toMatchObject({selection:{model:'normal-model'}});
-  return {hash:'synthetic',grant:{caps:{codex:{unit:'tokens',amount:1000,deadlineMs:3000}}},needsApproval:false} as any;
- }}});
- await normal.plan('synthetic','codex','Synthetic?',snapshot);
+ const index=await SessionIndex.open(path.join(dir,'approval')),session=await index.create({mode:'chat',label:'Synthetic'});
+ const normal=new NormalChat({index,questions:new QuestionStore(index.dir),root:dir,adapters:[adapter]});
+ const reviewed=await normal.plan(session.id,'codex',snapshot);
+ expect(await normal.approve(reviewed.input,snapshot)).toBe(true);
+ setup.providers.codex.roles.council.model='other-council-model';await saveMachineSetup(dir,setup);
+ const registry=new ProviderRegistry([descriptorFromAdapter(adapter,{detect:async()=>({available:true,reason:null})})]);
+ expect(await normal.authorized(reviewed.input,await registry.snapshot(dir))).toBe(true);
+ setup.providers.codex.roles['normal-chat'].model='other-normal-model';await saveMachineSetup(dir,setup);
+ expect(await normal.authorized(reviewed.input,await registry.snapshot(dir))).toBe(false);
 });
 it.each(['normal-chat','council','invoked','thread-reply'] as const)('snapshot binds the frozen %s selection, including bridge factories',async role=>{
  const seen:unknown[]=[];

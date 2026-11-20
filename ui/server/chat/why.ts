@@ -49,18 +49,13 @@ function productDetail(rule:string,c:ProductValidationError['record']['counts'])
   default:return undefined;
  }
 }
-/** The why for a failed request. `code` is the error code the runtime chose; `cause` and `budget` are what it already puts on the error event. */
-export function whyOfError(code:string,e:unknown,ctx:{cause?:string;budget?:{spent:number;next:number;budget:number}}={}):ChatWhy{
- try{return explain(code,e,ctx);}catch{return makeWhy(defaultRuleId(code),undefined,code);} // reporting must never get in the way of the error itself
+/** The why for a failed request. */
+export function whyOfError(code:string,e:unknown):ChatWhy{
+ try{return explain(code,e);}catch{return makeWhy(defaultRuleId(code),undefined,code);} // reporting must never get in the way of the error itself
 }
-function explain(code:string,e:unknown,ctx:{cause?:string;budget?:{spent:number;next:number;budget:number}}):ChatWhy{
+function explain(code:string,e:unknown):ChatWhy{
  const own=e&&typeof e==='object'?(e as {why?:ChatWhy}).why:undefined;
  if(own&&typeof own.ruleId==='string')return makeWhy(own.ruleId,own.detail,code);
- if(code==='budget_reached'){
-  const b=ctx.budget??(e as {budget?:{spent:number;next:number;budget:number}}|undefined)?.budget;
-  const numbers=b&&[b.spent,b.next,b.budget].every(n=>typeof n==='number'&&Number.isFinite(n))?`${Math.round(b.spent)} used, about ${Math.round(b.next)} for the next message, budget ${Math.round(b.budget)} tokens`:undefined;
-  return makeWhy(ctx.cause==='budget_gate'?'budget_reached.gate':b&&(e as {budget?:unknown})?.budget?'budget_reached.preflight':'budget_reached.cap',numbers,code);
- }
  if(code==='validation'&&e instanceof ProductValidationError)return makeWhy('validation.'+e.record.rule,productDetail(e.record.rule,e.record.counts),code);
  if(code==='provider_failed'&&e instanceof ProviderError){
   const fence=(e as {fence?:unknown}).fence;

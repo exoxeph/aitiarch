@@ -20,13 +20,12 @@ describe('the Investigate wording',()=>{
 });
 
 describe('the usage panel',()=>{
- it('shows an Investigate section, separate from the chat budgets, only when there are Investigate turns',()=>{
+ it('shows an Investigate section, separate from the chat usage, only when there are Investigate turns',()=>{
   const without=renderToStaticMarkup(<UsageView summary={summary()}/>);expect(without).not.toContain('Investigate');
-  const html=renderToStaticMarkup(<UsageView summary={summary({investigate:sum,chats:[{note:'plan.md',calls:2,input:30,cached:4,output:12,unreportedCalls:0,spent:42,reserved:0,tokenBudget:50000,rollingRequestCap:12,windowMinutes:60}]})}/>);
+  const html=renderToStaticMarkup(<UsageView summary={summary({investigate:sum,chats:[{note:'plan.md',calls:2,input:30,cached:4,output:12,unreportedCalls:0,rollingRequestCap:12,windowMinutes:60}]})}/>);
   expect(html).toContain('<h3>Investigate</h3>');expect(html).toContain('aria-label="Investigate usage"');
   for(const cell of ['<td>6</td>','<td>17k</td>','<td>3.2k</td>','<td>900</td>','<td>$0.42</td>'])expect(html,cell).toContain(cell);
-  expect(html).toContain('Not part of any chat&#x27;s token budget');
-  expect(html.indexOf('Per-note chat budgets')).toBeLessThan(html.indexOf('<h3>Investigate</h3>')); // its own section, after the chat budgets, not a row in them
+  expect(html.indexOf('Chat usage this session')).toBeLessThan(html.indexOf('<h3>Investigate</h3>')); // its own section, after the chat usage, not a row in them
   expect(html.split('plan.md').length-1).toBe(1); // no Investigate row in the chat budget table
  });
  it('names the turns that did not report every count',()=>{expect(renderToStaticMarkup(<UsageView summary={summary({investigate:{...sum,unreportedTurns:1}})}/>)).toContain('1 turn did not report every count');});

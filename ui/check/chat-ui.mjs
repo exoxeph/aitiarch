@@ -63,7 +63,6 @@ try{
 
  // ---- empty state, chips with estimates, previews
  assert.equal(await panel.locator('.chat-suggestion').count(),3);
- assert.match(await panel.locator('.chat-usage').innerText(),/^No calls yet/);
  const noteBytes=Buffer.byteLength(note);
  // The context is one summary line until it is opened: it names every part and its state in words, and the total.
  const summary=panel.getByRole('button',{name:/^Context/});assert.equal(await summary.getAttribute('aria-expanded'),'false');
@@ -72,7 +71,7 @@ try{
  await summary.click();assert.equal(await summary.getAttribute('aria-expanded'),'true');
  const noteChip=panel.getByRole('button',{name:/^This note/});
  const chipText=await noteChip.innerText();assert.match(chipText,/· \d/,'the chip shows an estimate');
- const noteTokens=Math.ceil(noteBytes/3); // the chat's one token estimate: about 3 UTF-8 bytes a token, the same on the chips, the review card and the budget gate
+ const noteTokens=Math.ceil(noteBytes/3); // the chat's one token estimate: about 3 UTF-8 bytes a token, the same on the chips and the review card
  assert.ok(Math.abs(Number(/· (\d+)/.exec(chipText)?.[1]??NaN)-noteTokens)<=4,`This note estimate should be about ${noteTokens} (got ${chipText})`);
  assert.match(await panel.locator('.chat-context-total').innerText(),/About .* tokens of context/);
  await panel.getByRole('button',{name:'Preview This note',exact:true}).click();
@@ -107,8 +106,6 @@ try{
  release();
  await panel.locator('.chat-ai:not(.chat-streaming) strong').first().waitFor();
  assert.equal(await panel.locator('.chat-caret').count(),0);
- // The footer shows cached tokens apart, and the budget counts cache reads at 0.1: 120 new + 20 cached x 0.1 + 60 out = 182.
- assert.match(await panel.locator('.chat-usage').innerText(),/^1 call · 120 in · 20 cached · 60 out · 182 of 50k tokens/);
  assert.match(await panel.locator('.chat-persist').innerText(),/Kept in memory only/);
 
  // ---- Add to note: quiet but visible at rest (0.7), fully visible on hover and keyboard focus
@@ -171,22 +168,11 @@ try{
  await panel.locator('.chat-error').getByRole('button',{name:'Dismiss'}).click();
  assert.equal(calls.length,beforeCancel+1,'the cancelled turn was sent once and is never retried');
 
- // ---- budget refusal: the banner says the real numbers, and nothing is sent
- const setBudget=n=>page.evaluate(async tokenBudget=>(await fetch('/api/chat/settings',{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Aitiarch':'1'},body:JSON.stringify({path:'fixture.md',tokenBudget,rollingRequestCap:12})})).status,n);
- assert.equal(await setBudget(1000),200);const beforeBudget=calls.length;
- await ask('Does this still fit?');
- await panel.locator('.chat-error').waitFor();
- assert.match(await panel.locator('.chat-error').innerText(),/token budget: [\d.]+k? used \+ about [\d.]+k? for the next message is more than the 1k budget/,'the budget banner says what was used, what the next message needs, and the limit');
- assert.equal(calls.length,beforeBudget,'a refused message never reaches the provider');
- await panel.locator('.chat-error').getByRole('button',{name:'Dismiss'}).click();
- assert.equal(await setBudget(50000),200);
-
  // ---- reload: accepted replies come back, questions do not
  await page.reload();await page.waitForSelector('.cm-editor');await page.getByRole('button',{name:/^Chat/}).click();await panel.waitFor();
  await panel.locator('.chat-ai').first().waitFor();
  assert.equal(await panel.locator('.chat-ai').count(),3,'the three accepted replies are restored');
  assert.equal(await panel.getByText('Question unavailable after reload.').count(),3);
- assert.match(await panel.locator('.chat-usage').innerText(),/calls? · .* tokens/);
  await context.close();
 
  // ---- reduced motion: the caret holds still

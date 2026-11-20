@@ -44,19 +44,6 @@ it('ledger failure at chat start, completion and context reads never loses the r
   expect(events.at(-1)?.type).toBe('complete');expect((await f.chats.read(f.input.path)).messages).toHaveLength(1);expect(write.mock.calls.length).toBeGreaterThanOrEqual(8);expect(log).toHaveBeenCalled();
  }finally{write.mockRestore();log.mockRestore();await f.runtime.close();}
 });
-it('token preflight and streaming budget gate remain active when every ledger append fails',async()=>{
- const f=await fixture(),write=vi.spyOn(LedgerStore.prototype,'append').mockRejectedValue(new Error('ledger unavailable')),warn=vi.spyOn(console,'warn').mockImplementation(()=>{});
- try{
-  await f.runtime.settings(f.input.path,{tokenBudget:1000,rollingRequestCap:12});const small=await f.runtime.review(f.input);
-  await expect(f.runtime.send({reviewId:small.reviewId,confirmed:true},()=>{})).rejects.toMatchObject({code:'budget_reached'});expect(f.provider.requests).toHaveLength(0);
-  await f.runtime.settings(f.input.path,{tokenBudget:5000,rollingRequestCap:12});
-  const review=await f.runtime.review({...f.input,id:'budget-stream'}),events:ChatEvent[]=[];
-  const original=f.provider.invoke.bind(f.provider);f.provider.invoke=async(request,options)=>{options?.onTextDelta?.('a'.repeat(30000));return original(request,options);};
-  await f.runtime.send({reviewId:review.reviewId,confirmed:true},e=>events.push(e));
-  expect(events.at(-1)).toMatchObject({type:'error',code:'budget_reached',cause:'budget_gate',budget:{budget:5000}});expect(events.some(e=>e.type==='complete')).toBe(false);
-  expect(f.runtime.usage()[0]).toMatchObject({calls:1,unreportedCalls:1,reserved:0});expect(f.runtime.usage()[0].spent).toBeGreaterThan(0);expect(warn).toHaveBeenCalled();
- }finally{write.mockRestore();warn.mockRestore();await f.runtime.close();}
-});
 it('session sources force preview on every send and keep replies, evidence and later history out of repository storage',async()=>{
  const f=await fixture(),sessions=path.join(f.root,'sessions-fixture');await mkdir(sessions);
  await writeFile(path.join(sessions,'synthetic.jsonl'),[{type:'user',cwd:f.root,message:{role:'user',content:'Synthetic session context'}},{type:'assistant',cwd:f.root,message:{role:'assistant',stop_reason:'end_turn',content:[{type:'text',text:'Synthetic final session reply'}]}}].map(x=>JSON.stringify(x)).join('\n')+'\n');
@@ -136,12 +123,11 @@ it('rolling resend keeps only complete recent pairs, cache-friendly prefix, and 
  const reload=new ChatRuntime(f.store,f.ink,new ChatStore(f.root),f.provider),review=await reload.review({...f.input,id:'after-reload'});
  expect(review.historyPairs).toBe(0);expect((await f.chats.read(f.input.path)).messages).toHaveLength(6);
 },45000);
-it('token budget and rolling request cap stop calls before invocation and appear in usage',async()=>{
- const f=await fixture();await f.runtime.settings(f.input.path,{tokenBudget:1000,rollingRequestCap:1});
- let r=await f.runtime.review(f.input);await expect(f.runtime.send({reviewId:r.reviewId,confirmed:true},()=>{})).rejects.toMatchObject({code:'budget_reached'});expect(f.provider.requests).toHaveLength(0);
- await f.runtime.settings(f.input.path,{tokenBudget:50000,rollingRequestCap:1});await f.runtime.send({reviewId:r.reviewId,confirmed:true},()=>{});
+it('the rolling request cap stops calls before invocation and appears in usage',async()=>{
+ const f=await fixture();await f.runtime.settings(f.input.path,{rollingRequestCap:1});
+ let r=await f.runtime.review(f.input);await f.runtime.send({reviewId:r.reviewId,confirmed:true},()=>{});
  r=await f.runtime.review({...f.input,id:'second'});await expect(f.runtime.send({reviewId:r.reviewId,confirmed:true},()=>{})).rejects.toMatchObject({code:'hourly_cap'});
- expect(f.runtime.usage()[0]).toMatchObject({calls:1,input:20,cached:5,output:10,spent:31,reserved:0,rollingRequestCap:1,tokenBudget:50000});
+ expect(f.runtime.usage()[0]).toMatchObject({calls:1,input:20,cached:5,output:10,rollingRequestCap:1});
 });
 it('chat insertion reuses AI callout and repairable ledger; source bytes and one-step Undo round-trip BOM+CRLF',async()=>{
  const f=await fixture(),before=await readFile(path.join(f.root,'fixture.md'));
@@ -163,20 +149,21 @@ it.each(['sk-'+ 'S'.repeat(24),'-----BEGIN PRIVATE KEY-----\nsynthetic\n-----END
  const insertion=new ChatInsertion(f.store,f.chats,new InsertionStore(f.ink,f.store,new LedgerStore(f.root))),note=await f.store.read(f.input.path);
  await expect(insertion.preview({path:f.input.path,id:f.input.id,noteVersion:note.version,after:note.text.length})).rejects.toMatchObject({code:'secrets_blocked'});
 });
-it('cancel discards provisional output, charges unavailable usage conservatively, and never saves a reply',async()=>{
+it('cancel discards provisional output, records usage as unreported, and never saves a reply',async()=>{
  const f=await fixture(),events:ChatEvent[]=[];let ready!:()=>void;const started=new Promise<void>(r=>{ready=r;});
  f.provider.invoke=async(req,options)=>{options?.onTextDelta?.('{"answer":"Partial');ready();await new Promise<void>((_,reject)=>options?.signal?.addEventListener('abort',()=>reject(new ProviderError('cancelled')),{once:true}));throw new Error('unreachable');};
  const r=await f.runtime.review(f.input),job=f.runtime.send({reviewId:r.reviewId,confirmed:true},e=>events.push(e));await started;
  await expect(f.runtime.send({reviewId:r.reviewId,confirmed:true},()=>{})).rejects.toMatchObject({code:'review_required'});
  f.runtime.cancel(f.input.path);await job;expect(events.at(-1)).toMatchObject({type:'error',code:'cancelled'});
- expect((await f.chats.read(f.input.path)).messages).toHaveLength(0);expect(f.runtime.usage()[0].unreportedCalls).toBe(1);expect(f.runtime.usage()[0].reserved).toBe(0);
+ expect((await f.chats.read(f.input.path)).messages).toHaveLength(0);expect(f.runtime.usage()[0].unreportedCalls).toBe(1);
 });
-it('old reviews cannot resend a stale history, and same-note concurrent sends cannot bypass the budget',async()=>{
+it('old reviews cannot resend a stale history, and same-note concurrent sends cannot reuse the same history',async()=>{
  const f=await fixture(),one=await f.runtime.review(f.input),two=await f.runtime.review({...f.input,id:'second'});
  let release!:()=>void;const gate=new Promise<void>(r=>{release=r;}),invoke=f.provider.invoke.bind(f.provider);f.provider.invoke=async(...args)=>{await gate;return invoke(...args);};
- const job=f.runtime.send({reviewId:one.reviewId,confirmed:true},()=>{});
- // Reservation is made after an asynchronous private-sidecar check.
- while(!f.runtime.usage()[0].reserved)await new Promise(r=>setTimeout(r,10));
+ let started!:()=>void;const running=new Promise<void>(r=>{started=r;});
+ const job=f.runtime.send({reviewId:one.reviewId,confirmed:true},e=>{if(e.type==='start')started();});
+ // The start event comes after the request has claimed the chat.
+ await running;
  await expect(f.runtime.send({reviewId:two.reviewId,confirmed:true},()=>{})).rejects.toMatchObject({code:'stale_review'});release();await job;
 });
 it('owned fields and alternate claim names are never accepted or persisted',async()=>{

@@ -19,7 +19,7 @@ import {QuestionStore} from '../server/harness/questions.ts';
 import {chatSessionArguments} from '../server/providers/claude-arguments.ts';
 import {spawnChatSession} from '../server/providers/launcher.ts';
 import {LedgerStore,appendLedger} from '../server/ledger-store.ts';
-import {DIAGRAM_MAX_TOOL_EVENTS,DIAGRAM_TURN_CAP_USD,FENCE_WORDS,WITHHELD_WORDS} from '../shared/diagram-fence.ts';
+import {DIAGRAM_MAX_TOOL_EVENTS,FENCE_WORDS,WITHHELD_WORDS} from '../shared/diagram-fence.ts';
 import type {ChatEvent,ChatInput} from '../shared/chat.ts';
 import {makePng,svgFor} from './fixtures/png.ts';
 
@@ -58,15 +58,6 @@ async function turn(runtime:ChatRuntime,input:ChatInput){
   reads:events.filter(e=>e.type==='diagram_read') as Extract<ChatEvent,{type:'diagram_read'}>[]};
 }
 const ask=(session:string,id:string,question:string,path='plan.md'):ChatInput=>({id,path,question,context:[{moduleId:'this-note',ids:['note']}],session});
-it('diagram cost cap and named-conversation token budget do not depend on ledger delivery',async()=>{
- const p=await project(),{index,runtime}=await p.open('dg-budget'),s=await index.create({mode:'chat',label:'Synthetic cap',note:'plan.md'}),write=vi.spyOn(LedgerStore.prototype,'append').mockRejectedValue(new Error('ledger unavailable')),warn=vi.spyOn(console,'warn').mockImplementation(()=>{});
- try{const r=await turn(runtime,ask(s.id,'cap-ledger','Look'));expect(r.error).toMatchObject({code:'provider_failed',fence:'budget',costUsd:0.52,capUsd:DIAGRAM_TURN_CAP_USD});expect(r.complete).toBeUndefined();
-  expect(at((await p.calls())[0].args,'--max-budget-usd')).toBe('0.50');
-  const row=runtime.usage().find(u=>u.session===s.id)!;expect(row.calls).toBe(1);expect(row.spent).toBeGreaterThan(0);
-  await runtime.settings('plan.md',{tokenBudget:1000,rollingRequestCap:12},s.id);const review=await runtime.review(ask(s.id,'next-cap','Again'));
-  await expect(runtime.send({reviewId:review.reviewId,confirmed:true},()=>{})).rejects.toMatchObject({code:'budget_reached'});expect(await p.calls()).toHaveLength(1);expect(warn).toHaveBeenCalled();
- }finally{write.mockRestore();warn.mockRestore();await runtime.close();}
-});
 it('diagram Read and conversation CLI audit failures never discard a validated conversation reply',async()=>{
  const p=await project(),{index,runtime}=await p.open('dg-read2',true),s=await index.create({mode:'chat',label:'Synthetic',note:'plan.md'}),write=vi.spyOn(LedgerStore.prototype,'append').mockRejectedValue(new Error('The ledger lock was taken over; nothing was written.')),log=vi.spyOn(console,'warn').mockImplementation(()=>{});
  try{const r=await turn(runtime,ask(s.id,'audit-failure','Compare the first two diagrams'));expect(r.error).toBeUndefined();expect(r.complete).toBeDefined();expect(r.reads).toHaveLength(2);expect(log).toHaveBeenCalled();}
@@ -78,11 +69,11 @@ const chatCwdOf=(p:Project)=>path.join(p.harness,'chat-cwd');
 const MANIFEST_WITH=(p:Project)=>`Open note: Plan (${p.NOTE.length} chars). Diagrams: D1 'alpha-skill', D2 'bravo-skill'. D3 'charlie-skill' withheld: no picture yet. D4 'secret-skill' withheld: ${WITHHELD_WORDS.secret}.`;
 
 describe('a conversation turn that may open diagrams',()=>{
- it('gives the CLI exactly Read, allowed under the working folder only, with a dollar cap, and plain text on stdin',async()=>{
+ it('gives the CLI exactly Read, allowed under the working folder only and plain text on stdin',async()=>{
   const p=await project(),{index,runtime}=await p.open('dg-read'),s=await index.create({mode:'chat',label:'Diagrams',note:'plan.md'});
   const r=await turn(runtime,ask(s.id,'m-d1','Which box feeds which?'));expect(r.error).toBeUndefined();
   const [c]=await p.calls();
-  expect(at(c.args,'--tools')).toBe('Read');expect(at(c.args,'--allowedTools')).toBe('Read(./**)');expect(at(c.args,'--permission-mode')).toBe('dontAsk');expect(at(c.args,'--max-budget-usd')).toBe(DIAGRAM_TURN_CAP_USD.toFixed(2));
+  expect(at(c.args,'--tools')).toBe('Read');expect(at(c.args,'--allowedTools')).toBe('Read(./**)');expect(at(c.args,'--permission-mode')).toBe('dontAsk');
   expect(c.args).toEqual(expect.arrayContaining(['--session-id',s.id,'--strict-mcp-config','--safe-mode','--disable-slash-commands','--setting-sources','','--settings','{"disableAllHooks":true}','--mcp-config','{"mcpServers":{}}']));
   expect(c.args).not.toContain('--input-format');expect(c.args).not.toContain('--dangerously-skip-permissions');expect(c.args).not.toContain('--disallowedTools');
   expect(c.stdin.split('\n\n')[0]).toBe(MANIFEST_WITH(p));expect(c.stdin.endsWith('\n\nWhich box feeds which?')).toBe(true);expect(()=>JSON.parse(c.stdin)).toThrow(); // plain text, not stream-json
@@ -90,13 +81,13 @@ describe('a conversation turn that may open diagrams',()=>{
   // the folder held only the validated copies (D1 and D2: Charlie has no picture, the secret-shaped one is withheld), and is empty again afterwards
   expect(c.cwdFiles).toEqual([{name:'d1.png',size:PNG.length},{name:'d2.png',size:PNG_B.length}]);expect(await readdir(chatCwdOf(p))).toEqual([]);
  });
- it('says in the review which diagrams Claude may open, which are withheld and why, and the cost cap; the page chooses nothing',async()=>{
+ it('says in the review which diagrams Claude may open, which are withheld and why,; the page chooses nothing',async()=>{
   const p=await project(),{index,runtime}=await p.open(),s=await index.create({mode:'chat',label:'Review',note:'plan.md'});
   const review=await runtime.review(ask(s.id,'m-r1','Look at it'));
   expect(review.diagrams).toEqual([{n:1,title:'alpha-skill'},{n:2,title:'bravo-skill'}]);
   expect(review.diagramsWithheld).toEqual([{n:3,title:'charlie-skill',why:WITHHELD_WORDS.no_picture},{n:4,title:'secret-skill',why:WITHHELD_WORDS.secret}]);
-  expect(review.diagramCapUsd).toBe(DIAGRAM_TURN_CAP_USD);expect(review.manifest).toBe(MANIFEST_WITH(p));expect(review).not.toHaveProperty('images');expect(review).not.toHaveProperty('notAttached');
-  const t=await index.create({mode:'chat',label:'Plain',note:'plain.md'}),plain=await runtime.review(ask(t.id,'m-r2','Hi','plain.md'));expect(plain.diagrams).toBeUndefined();expect(plain.diagramsWithheld).toBeUndefined();expect(plain.diagramCapUsd).toBeUndefined();expect(plain.manifest).not.toContain('Diagrams');
+  expect(review.manifest).toBe(MANIFEST_WITH(p));expect(review).not.toHaveProperty('images');expect(review).not.toHaveProperty('notAttached');
+  const t=await index.create({mode:'chat',label:'Plain',note:'plain.md'}),plain=await runtime.review(ask(t.id,'m-r2','Hi','plain.md'));expect(plain.diagrams).toBeUndefined();expect(plain.diagramsWithheld).toBeUndefined();expect(plain.manifest).not.toContain('Diagrams');
  });
  it('shows each Read as a live row before the reply, keeps it with the reply, records it in the ledger without the picture, and shows the turn cost',async()=>{
   const p=await project(),{index,runtime}=await p.open('dg-read2'),s=await index.create({mode:'chat',label:'Rows',note:'plan.md'});
@@ -175,9 +166,6 @@ describe('the fence around a turn that may open diagrams',()=>{
   expect((await ok.p.ledger()).filter(e=>e.event==='diagram_read')).toHaveLength(DIAGRAM_MAX_TOOL_EVENTS); // every Read is recorded
   const over=await stopped('dg-many|'+(DIAGRAM_MAX_TOOL_EVENTS+1));expect(over.r.error).toMatchObject({code:'provider_failed',fence:'tool_limit'});expect(over.r.complete).toBeUndefined();expect(over.r.reads).toHaveLength(DIAGRAM_MAX_TOOL_EVENTS);
  });
- it('stops the turn at the CLI\'s cost cap, saying so, with what it had cost and the cap',async()=>{
-  const {r}=await stopped('dg-budget');expect(r.error).toMatchObject({code:'provider_failed',fence:'budget',costUsd:0.52,capUsd:DIAGRAM_TURN_CAP_USD,reason:{kind:'cost_cap'}});expect(r.complete).toBeUndefined();
- });
  it('stops the turn when something is written into the folder during it, and when a stray file is there before it (the CLI is not even started)',async()=>{
   const during=await stopped('dg-stray');expect(during.r.error).toMatchObject({code:'provider_failed',fence:'folder'});expect(during.r.complete).toBeUndefined();expect(await readdir(chatCwdOf(during.p))).toEqual(['stray.txt']); // left where it is; the next turn removes a plain file like it, and stops
   const before=await stopped('dg-read',async p=>{await mkdir(chatCwdOf(p),{recursive:true});await writeFile(path.join(chatCwdOf(p),'old-notes.txt'),'x');});
@@ -185,7 +173,7 @@ describe('the fence around a turn that may open diagrams',()=>{
   const again=await before.runtime.review(ask(before.session.id,'m-f2','Again'));const events:ChatEvent[]=[];await before.runtime.send({reviewId:again.reviewId,confirmed:true},e=>events.push(e));expect(events.some(e=>e.type==='complete')).toBe(true);
  });
  it('never creates a link or a junction, and leaves the folder empty after every outcome',async()=>{
-  for(const scenario of ['dg-read','dg-none','dg-path|..\\x.png','dg-budget']){const {p}=await stopped(scenario);expect(await readdir(chatCwdOf(p)),scenario).toEqual([]);}
+  for(const scenario of ['dg-read','dg-none','dg-path|..\\x.png']){const {p}=await stopped(scenario);expect(await readdir(chatCwdOf(p)),scenario).toEqual([]);}
  });
  it('runs two conversations one after the other in the shared folder, each with its own copies',async()=>{
   const p=await project(),{index,runtime}=await p.open('dg-read'),a=await index.create({mode:'chat',label:'A',note:'plan.md'}),b=await index.create({mode:'chat',label:'B',note:'plan.md'});
@@ -240,18 +228,18 @@ describe('every rule that was there stays',()=>{
 
 describe('the launch of a turn',()=>{
  const profile={id:'e50d1e40-4aaa-47b0-923c-3a17de41469d',resume:false};
- it('builds the tool-less profile unchanged, and the Read profile with exactly the cap and the flags the probe verified',()=>{
-  const plain=chatSessionArguments({...profile,addendumFile:'x'}),read=chatSessionArguments({...profile,addendumFile:'x',diagrams:{budgetUsd:0.5}});
+ it('builds the tool-less profile unchanged, and the Read profile with the flags the probe verified',()=>{
+  const plain=chatSessionArguments({...profile,addendumFile:'x'}),read=chatSessionArguments({...profile,addendumFile:'x',diagrams:true});
   expect(at(plain,'--tools')).toBe('');expect(plain).not.toContain('--permission-mode');expect(plain).not.toContain('--input-format');
-  expect(read.join(' ')).toContain('--tools Read --allowedTools Read(./**) --permission-mode dontAsk --max-budget-usd 0.50');
-  const t=read.indexOf('--tools');expect([...read.slice(0,t+1),'',...read.slice(t+8)]).toEqual(plain); // the same profile, with the tool list and the four fence flags in place of no tools
+  expect(read.join(' ')).toContain('--tools Read --allowedTools Read(./**) --permission-mode dontAsk');
+  const t=read.indexOf('--tools');expect([...read.slice(0,t+1),'',...read.slice(t+6)]).toEqual(plain); // the same profile, with the tool list and the four fence flags in place of no tools
  });
  it('refuses to start in a folder that holds anything but the copies it is told about',async()=>{
   const folder=await temp('aitiarch-launch-'),out=await temp('aitiarch-launch-sys-'),file=path.join(out,'system.md');await writeFile(file,'x');
-  const config={provider:'claude' as const,command:process.execPath,prefixArgs:[cli,'ok',path.join(out,'rec.jsonl')]},go=(files:string[],extra={})=>spawnChatSession(config,{...profile,addendumFile:file,diagrams:{budgetUsd:0.5,files},...extra},{cwd:folder},folder);
+  const config={provider:'claude' as const,command:process.execPath,prefixArgs:[cli,'ok',path.join(out,'rec.jsonl')]},go=(files:string[],extra={})=>spawnChatSession(config,{...profile,addendumFile:file,diagrams:{files},...extra},{cwd:folder},folder);
   await writeFile(path.join(folder,'d1.png'),'x');await writeFile(path.join(folder,'stray.txt'),'x');
   expect(()=>go(['d1.png'])).toThrow('Session launch rejected.');await rm(path.join(folder,'stray.txt'));
-  expect(()=>go(['d1.png','d2.png'])).toThrow('Session launch rejected.');expect(()=>go(['d1.png'],{diagrams:{budgetUsd:9,files:['d1.png']}})).toThrow('Session launch rejected.');
+  expect(()=>go(['d1.png','d2.png'])).toThrow('Session launch rejected.');
   expect(()=>spawnChatSession(config,{...profile,addendumFile:file},{cwd:folder},folder)).toThrow('Session launch rejected.'); // no diagrams: the folder must be empty
   go(['d1.png']).kill();
  });

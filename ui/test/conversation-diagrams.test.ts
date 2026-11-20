@@ -12,12 +12,11 @@ import {SessionIndex} from '../server/harness/session-index.ts';
 import {ClaudeSessionRunner} from '../server/harness/claude-session.ts';
 import {QuestionStore} from '../server/harness/questions.ts';
 import {ConversationGate,projectRepo} from '../server/harness/conversation.ts';
-import {DIAGRAM_TURN_CAP_USD} from '../shared/diagram-fence.ts';
 import type {ChatEvent,ChatInput} from '../shared/chat.ts';
 import {makePng,svgFor} from './fixtures/png.ts';
 
 // The diagram profile behind the gate (synthetic CLI, no model): a conversation that has not been approved for diagrams is refused at send, before the CLI runs; once approved it gets today's Read-only
-// profile at no more than the cap it always had. Synthetic temp folders only.
+// profile. Synthetic temp folders only.
 vi.setConfig({testTimeout:40000});
 const here=path.dirname(fileURLToPath(import.meta.url)),cli=path.join(here,'fixtures','harness-cli.mjs');
 const dirs:string[]=[];afterEach(async()=>{for(const d of dirs.splice(0))await rm(d,{recursive:true,force:true,maxRetries:5,retryDelay:100});});
@@ -47,7 +46,7 @@ describe('a conversation about a note that shows diagrams',()=>{
   await expect(p.runtime.send({reviewId:review.reviewId,confirmed:true},()=>{})).rejects.toMatchObject({code:'plan_required'});
   expect(await p.calls()).toEqual([]); // nothing ran
  });
- it('once approved it runs the Read-only diagram profile, at no more than the cap it always had, and says so on start',async()=>{
+ it('once approved it runs the Read-only diagram profile, and says so on start',async()=>{
   const p=await project(),s=await p.chat(),open=await p.runtime.openableDiagrams('plan.md');expect(open.has).toBe(true);
   const input={conversation:s.id,attachments:{},hasDiagrams:open.has,diagrams:open.all,diagramNote:open.note},plan=await p.gate.plan(input);
   expect(plan.profile).toBe('diagrams');expect(plan.needsApproval).toBe(true);await p.gate.approve({...input,hash:plan.hash});
@@ -56,14 +55,6 @@ describe('a conversation about a note that shows diagrams',()=>{
   expect(events.find(e=>e.type==='start')).toMatchObject({profile:'diagrams'});expect(events.some(e=>e.type==='complete')).toBe(true);
   const [c]=await p.calls();
   expect(at(c.args,'--tools')).toBe('Read');expect(at(c.args,'--allowedTools')).toBe('Read(./**)');expect(at(c.args,'--permission-mode')).toBe('dontAsk');
-  expect(Number(at(c.args,'--max-budget-usd'))).toBeLessThanOrEqual(DIAGRAM_TURN_CAP_USD);
- });
- it('a diagram turn never gets a larger cap than it always had, even when the card was approved with a higher cap',async()=>{
-  const p=await project(),s=await p.chat(),open=await p.runtime.openableDiagrams('plan.md');
-  const input={conversation:s.id,attachments:{},hasDiagrams:open.has,diagrams:open.all,diagramNote:open.note,budgetUsd:2},plan=await p.gate.plan(input);
-  expect((await p.gate.approve({...input,hash:plan.hash})).budgetUsd).toBe(2);
-  const review=await p.runtime.review(ask(s.id,'m-4'));await p.runtime.send({reviewId:review.reviewId,confirmed:true},()=>{});
-  const [c]=await p.calls();expect(at(c.args,'--max-budget-usd')).toBe(DIAGRAM_TURN_CAP_USD.toFixed(2));
  });
  it('a conversation approved for files only is still refused diagrams',async()=>{
   const p=await project(),s=await p.chat(),repo=await temp('aitiarch-cd-repo-');

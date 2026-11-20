@@ -321,10 +321,10 @@ try{
  page.off('request',capture);
  assert.equal(await page.evaluate(async()=>Object.hasOwn((await (await fetch('/api/pipeline-config')).json()).overrides,'normalAnswerer')),false);
  // 7. A numeric limit edits per node, keeps the other saved settings, and resets only its own node.
- await node('token-budget').click();const tb=studio.getByRole('region',{name:'Edit Token budget'});await tb.waitFor();
+ await node('token-budget').click();const tb=studio.getByRole('region',{name:'Edit Hourly request limit'});await tb.waitFor();
  await tb.locator('[data-field="chat.rollingRequestCap"]').fill('7');await tb.getByRole('button',{name:'Save'}).click();await tb.getByText('Saved.').waitFor();assert.deepEqual(await saved(),{chat:{rollingRequestCap:7}});
  // 8. A value the server refuses shows the server's own sentence and changes nothing.
- await tb.locator('[data-field="chat.tokenBudget"]').fill('99999999');await tb.getByRole('button',{name:'Save'}).click();const bad=tb.locator('[data-notice=studio-error]');await bad.waitFor();
+ await tb.locator('[data-field="chat.rollingRequestCap"]').fill('99999999');await tb.getByRole('button',{name:'Save'}).click();const bad=tb.locator('[data-notice=studio-error]');await bad.waitFor();
  assert.equal((await bad.innerText()).trim(),'This value is out of range or not allowed.');assert.deepEqual(await saved(),{chat:{rollingRequestCap:7}},'a refused save changes nothing on disk');
  await tb.getByRole('button',{name:'Reset this node'}).click();await tb.getByText('This node is back to its defaults.').waitFor();await assert.rejects(readFile(configFile),{code:'ENOENT'},'resetting the last override removes the empty override file');
  assert.deepEqual(await page.evaluate(async()=>(await (await fetch('/api/pipeline-config')).json()).overrides),{},'there are no pipeline overrides after resetting the only changed node');

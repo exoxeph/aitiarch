@@ -28,41 +28,35 @@ async function fixture(adapters:TurnAdapter[]=[fake('codex').adapter]){
  const base=await mkdtemp(path.join(os.tmpdir(),'aitiarch-normal-flow-'));roots.push(base);const root=path.join(base,'notes');await (await import('node:fs/promises')).mkdir(root);
  execFileSync('git',['init','-q'],{cwd:root,stdio:'pipe'});await writeFile(path.join(root,'.gitignore'),'/chat/\n');await writeFile(path.join(root,'fixture.md'),'\ufeff# Synthetic\r\n\r\nLaunch in June.\r\n');
  const store=await Store.open(root),ink=await InkStore.open(root),chats=new ChatStore(root),index=await SessionIndex.open(path.join(base,'private')),questions=new QuestionStore(index.dir),ledger=new LedgerStore(root),provider=new FakeChatProvider();
- const session=await index.create({mode:'chat',note:'fixture.md',label:'Synthetic conversation'}),council=new CouncilService({store,ink,index,ledger,adapters}),normal=new NormalChat({index,questions,council,adapters});
+ const session=await index.create({mode:'chat',note:'fixture.md',label:'Synthetic conversation'}),council=new CouncilService({store,ink,index,ledger,adapters}),normal=new NormalChat({index,questions,root,adapters});
  const runtime=new ChatRuntime(store,ink,chats,provider,[],undefined,undefined,undefined,normal);runtimes.push(runtime);
  const input={id:'first',path:'fixture.md',question:'When is launch?',context:[{moduleId:'this-note' as const,ids:['note']}],session:session.id};
  const send=async(id='first')=>{const review=await runtime.review({...input,id}),events:ChatEvent[]=[];await runtime.send({reviewId:review.reviewId,confirmed:true},e=>events.push(e));return events;};
- const approve=async(id:'claude'|'codex'|'kiro'='codex')=>{const b={conversation:session.id,providers:[id],notes:[],question:input.question},p=await council.plan(b);await council.approve({...b,hash:p.hash});};
+ const approve=async()=>{const review=await runtime.review(input);return runtime.approveProvider({reviewId:review.reviewId,hash:review.normalPlan!.hash});};
  return {base,root,store,ink,chats,index,questions,ledger,provider,session,council,normal,runtime,input,send,approve};
 }
 it.each(['codex','kiro'] as const)('%s completes normal chat through the actual fake CLI adapter, stores native usage and replays only app Q/final answers',async id=>{
  choose(id);const adapter=createCliAdapter({id,command:process.execPath,prefixArgs:[path.resolve('test/fixtures/council-cli.mjs'),id],kiroHomeParent:path.join(os.tmpdir(),'aitiarch-normal-fake-homes')});
- const f=await fixture([adapter]);await f.approve(id);const before=await readFile(path.join(f.root,'fixture.md'));
+ const f=await fixture([adapter]);await f.approve();const before=await readFile(path.join(f.root,'fixture.md'));
  const events=await f.send(),last=events.at(-1);expect(last?.type).toBe('complete');
  if(last?.type!=='complete')throw Error('not complete');
  expect(last.message.provider).toBe(id);expect(last.message.nativeUsage?.[0]).toMatchObject({unit:id==='codex'?'tokens':'credits',afterTurn:true});
+ expect((await f.ledger.read()).events).toContainEqual(expect.objectContaining({event:'council_turn',council:expect.objectContaining({provider:id,usage:last.message.nativeUsage})}));
  expect(f.provider.requests).toHaveLength(0);expect((await f.chats.read('fixture.md')).messages[0].provider).toBe(id);expect(await f.questions.read(f.session.id)).toEqual({first:f.input.question});
- const replay=await f.runtime.review({...f.input,id:'second'});expect(replay.history).toEqual([{id:'first',user:f.input.question,assistant:'June.'}]);expect((await readFile(path.join(f.root,'fixture.md'))).equals(before)).toBe(true);
+ const index=await SessionIndex.open(f.index.dir),normal=new NormalChat({index,questions:f.questions,root:f.root,adapters:[adapter]});
+ const replay=await f.runtime.review({...f.input,id:'second'});expect(await normal.authorized(replay.normalPlan!)).toBe(true);expect(replay.history).toEqual([{id:'first',user:f.input.question,assistant:'June.'}]);expect((await readFile(path.join(f.root,'fixture.md'))).equals(before)).toBe(true);
 });
-it('needs a provider/conversation/project-bound Council approval; a Claude approval cannot authorize Codex',async()=>{
- choose('codex');const codex=fake('codex'),f=await fixture([codex.adapter]);await f.approve('claude');
- const review=await f.runtime.review(f.input);expect(review.needsPlan).toBe(true);expect(review.normalPlan?.providers).toEqual(['codex']);
+it('needs provider and conversation consent bound to the project; a Council approval cannot authorize Codex',async()=>{
+ choose('codex');const codex=fake('codex'),f=await fixture([codex.adapter]);const b={conversation:f.session.id,providers:['codex'],notes:[],question:f.input.question};await f.council.approve({...b,hash:(await f.council.plan(b)).hash});
+ const review=await f.runtime.review(f.input);expect(review.needsPlan).toBe(true);expect(review.normalPlan?.provider).toBe('codex');
  await expect(f.runtime.send({reviewId:review.reviewId,confirmed:true},()=>{})).rejects.toMatchObject({code:'plan_required',why:{ruleId:'plan_required',nodeId:'permission_gate'}});expect(codex.seen).toHaveLength(0);
  await f.approve();const other=await f.index.create({mode:'chat',label:'Other',note:'fixture.md'}),review2=await f.runtime.review({...f.input,session:other.id,id:'other'});
  await expect(f.runtime.send({reviewId:review2.reviewId,confirmed:true},()=>{})).rejects.toMatchObject({code:'plan_required'});
- const grant=(await f.index.get(f.session.id))!.councilGrant!;await f.index.setCouncilGrant(f.session.id,{...grant,project:'0'.repeat(16)});
- await expect(f.send()).rejects.toMatchObject({code:'plan_required'});expect(codex.seen).toHaveLength(0);
-});
-it('after-turn over-cap keeps the answer, persists the warning and revokes the grant independently of ledger success',async()=>{
- choose('codex');const codex=fake('codex',50000),f=await fixture([codex.adapter]);await f.runtime.settings('fixture.md',{tokenBudget:200000,rollingRequestCap:12},f.session.id);await f.approve();
- vi.spyOn(LedgerStore.prototype,'append').mockRejectedValue(Error('synthetic ledger failure'));vi.spyOn(console,'warn').mockImplementation(()=>{});
- const events=await f.send(),complete=events.at(-1);expect(complete).toMatchObject({type:'complete',message:{provider:'codex',overCap:true,nativeUsage:[{unit:'tokens',amount:50000,afterTurn:true}]}});
- expect((await f.chats.read('fixture.md')).messages[0]).toMatchObject({overCap:true,warning:expect.any(String)});
- expect(f.runtime.usage()[0].spent).toBe(50000);expect(f.runtime.usage()[0].estimated??0).toBe(0);
- await expect(f.send('blocked')).rejects.toMatchObject({code:'plan_required'});expect(codex.seen).toHaveLength(1);
- const reloaded=new ChatRuntime(f.store,f.ink,f.chats,f.provider,[],undefined,undefined,undefined,f.normal);runtimes.push(reloaded);
- const stale=await reloaded.review({...f.input,id:'restart'});await expect(reloaded.send({reviewId:stale.reviewId,confirmed:true},()=>{})).rejects.toMatchObject({code:'plan_required'});
- await f.approve();expect((await f.send('approved')).at(-1)?.type).toBe('complete');expect(codex.seen).toHaveLength(2);
+ const otherProject=new NormalChat({index:f.index,questions:f.questions,root:f.base,adapters:[codex.adapter]});
+ expect(await otherProject.authorized(review.normalPlan!)).toBe(false);
+ choose('kiro');const kiro=await f.runtime.review(f.input);expect(kiro.needsPlan).toBe(true);
+ await f.runtime.approveProvider({reviewId:kiro.reviewId,hash:kiro.normalPlan!.hash});
+ choose('codex');expect((await f.runtime.review(f.input)).needsPlan).toBe(true);expect(codex.seen).toHaveLength(0);
 });
 it('returning to Claude starts a fresh CLI id and carries only app-store history with fixed rules still last',async()=>{
  choose('codex');const f=await fixture();await f.approve();await f.send();choose('claude');
@@ -77,7 +71,7 @@ it('rebuilds redacted, capped history after reload; switching answerer never res
  await f.questions.add(f.session.id,'first','key sk-'+'A'.repeat(40));
  await f.questions.add(f.session.id,'unfinished','This question has no final answer');
  const changed={...structuredClone(defaults),normalAnswerer:'kiro' as const};changed.conversation.carryTokenCap=300;
- setActivePipelineConfig(changed);await f.approve('kiro');
+ setActivePipelineConfig(changed);await f.approve();
  const review=await f.runtime.review({...f.input,id:'kiro'});expect(review.history).toHaveLength(1);expect(JSON.stringify(review.history)).not.toContain('sk-'+'A'.repeat(40));expect(JSON.stringify(review.history)).not.toContain('unfinished');
  const events:ChatEvent[]=[];await f.runtime.send({reviewId:review.reviewId,confirmed:true},e=>events.push(e));expect(events.at(-1)?.type).toBe('complete');expect(kiro.seen[0].question).toContain('Earlier');
  const before=(await f.index.get(f.session.id))!;expect(before.normalAnswerer).toBe('kiro');
@@ -91,7 +85,7 @@ it('refuses stale reviews after an answerer change and never falls back when una
  await expect(f.runtime.send({reviewId:r.reviewId,confirmed:true},()=>{})).rejects.toMatchObject({code:'stale_review',why:{ruleId:'stale_review'}});
  choose('codex');expect((await f.send()).at(-1)).toMatchObject({type:'error',ruleId:'provider-unavailable',nodeId:'provider_contracts'});expect(f.provider.requests).toHaveLength(0);
  const refusing:TurnAdapter={id:'kiro',label:'Kiro',safetyLabel:'host-gated',async *startTurn(){yield {type:'refusal',code:'CONTENT_FILTERED'};yield {type:'complete',answer};}};
- const g=await fixture([refusing]);choose('kiro');await g.approve('kiro');expect((await g.send()).at(-1)).toMatchObject({type:'error',ruleId:'provider-refused'});expect(g.provider.requests).toHaveLength(0);expect((await g.chats.read('fixture.md')).messages).toHaveLength(0);
+ const g=await fixture([refusing]);choose('kiro');await g.approve();expect((await g.send()).at(-1)).toMatchObject({type:'error',ruleId:'provider-refused'});expect(g.provider.requests).toHaveLength(0);expect((await g.chats.read('fixture.md')).messages).toHaveLength(0);
 });
 it('cancelling a native turn preserves the cancelled error and never saves a partial reply',async()=>{
  choose('codex');const adapter:TurnAdapter={id:'codex',label:'Codex',safetyLabel:'contained',async *startTurn(_input,signal){yield {type:'start'};await new Promise<void>(resolve=>signal.addEventListener('abort',()=>resolve(),{once:true}));yield {type:'error',code:'aborted'};}};
@@ -103,7 +97,7 @@ it('one-off note chat gets a stable app-owned approval conversation and rejects 
  choose('codex');const f=await fixture();const input={...f.input,session:undefined};
  const a=await f.runtime.review(input),b=await f.runtime.review({...input,id:'again'});expect(a.session?.id).toBe(b.session?.id);expect(a.session?.id).not.toBe(f.session.id);
  await expect(f.runtime.review({...input,context:[{moduleId:'codex-sessions',ids:['synthetic']}]})).rejects.toMatchObject({code:'invalid_chat',why:{ruleId:'normal-notes-only'}});
- const plan=a.normalPlan!;await f.council.approve(plan);const events:ChatEvent[]=[];await f.runtime.send({reviewId:a.reviewId,confirmed:true},e=>events.push(e));expect(events.at(-1)?.type).toBe('complete');
+ await f.runtime.approveProvider({reviewId:a.reviewId,hash:a.normalPlan!.hash});const events:ChatEvent[]=[];await f.runtime.send({reviewId:a.reviewId,confirmed:true},e=>events.push(e));expect(events.at(-1)?.type).toBe('complete');
 });
 it('caps replay by tokens as well as chat limits and drops unanswered questions',()=>{
  const config=structuredClone(defaults);config.conversation.carryTokenCap=20;setActivePipelineConfig(config);
@@ -119,7 +113,8 @@ it('HTTP normal chat works without Claude, exposes approval/Why, reloads Q/repli
   expect((await call('/api/pipeline-config',{overrides:{normalAnswerer:'codex'}})).status).toBe(200);
   const reviewed=await call('/api/chat/review',f.input);expect(reviewed.status).toBe(200);const review=await reviewed.json();
   const blocked=await call('/api/chat/send',{reviewId:review.reviewId,confirmed:true});expect(blocked.status).toBe(409);expect(await blocked.json()).toMatchObject({ruleId:'plan_required',nodeId:'permission_gate'});
-  expect((await call('/api/council/plan',{...review.normalPlan,approve:true})).status).toBe(200);
+  expect((await call('/api/chat/approve-provider',{reviewId:review.reviewId,hash:'0'.repeat(64)})).status).toBe(409);
+  expect((await call('/api/chat/approve-provider',{reviewId:review.reviewId,hash:review.normalPlan.hash})).status).toBe(200);
   const sent=await call('/api/chat/send',{reviewId:review.reviewId,confirmed:true});expect(sent.status).toBe(200);expect(await sent.text()).toContain('event: complete');
   const history=await(await fetch(base+'/api/harness/sessions/history?id='+f.session.id,{headers})).json();expect(history.messages).toHaveLength(1);expect(history.questions).toEqual({first:f.input.question});expect(history.usage.nativeUsage).toMatchObject([{provider:'codex',unit:'tokens',amount:12}]);
   expect((await(await fetch(base+'/api/harness/sessions/replies?id='+f.session.id,{headers})).json()).replies).toBe(1);

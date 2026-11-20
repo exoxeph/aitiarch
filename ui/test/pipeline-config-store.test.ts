@@ -9,7 +9,7 @@ import {chatInstruction} from '../server/chat/request.ts';
 import {createApp} from '../server/http.ts';
 import {PIPELINE_CONFIG_FILE,PipelineConfigStore,WARNING_UNREADABLE} from '../server/pipeline-config-store.ts';
 import {DEFAULT_PIPELINE_CONFIG as defaults,activePipelineConfig,locked,setActivePipelineConfig} from '../shared/pipeline-config.ts';
-import {CHAT_LIMITS,budgetTokens,nextTurnEstimate} from '../shared/chat.ts';
+import {CHAT_LIMITS,textTokens} from '../shared/chat.ts';
 import {PERSONAS} from '../shared/persona.ts';
 import {skillDiagramInstruction} from '../shared/skill-diagram.ts';
 import {prepareRequest,type Request} from '../server/providers/index.ts';
@@ -107,24 +107,23 @@ describe('PUT /api/pipeline-config',()=>{
    }finally{await runtime.close();}
   });
  });
- it('applies to the other editable values the code reads each turn: estimates, personas, prompt wording, limits and caps; and reset puts every one back, byte for byte',async()=>{
+ it('applies to the other editable values the code reads each turn: estimates, personas, prompt wording and limits; and reset puts every one back, byte for byte',async()=>{
   await withServer(async(s)=>{
    const request:Request={id:'r-1',action:'ask',question:'Q?',selection:'',note:'Note.',decisions:[],turns:[],persona:'plan'} as Request;
    const before={chat:chatInstruction({persona:'plan'}),invoked:prepareRequest(request).instruction,skill:skillDiagramInstruction({text:'Skill text',names:['s']} as never),
-    plan:PERSONAS.plan.instruction,budget:budgetTokens({inputTokens:100,outputTokens:10,cachedTokens:1000}),estimate:nextTurnEstimate(100,1000)};
-   expect(before.budget).toBe(210);
-   const res=await putOverrides(s,{estimates:{cacheReadWeight:0.5,replyAllowance:1234},chat:{historyPairs:1},
+    plan:PERSONAS.plan.instruction,estimate:textTokens("abcde")};
+   const res=await putOverrides(s,{estimates:{bytesPerToken:5},chat:{historyPairs:1},
     prompts:{chatLength:'Keep it to ONE short paragraph.',skillDiagramStyle:'Use only the Grove palette.',invoked:{length:'In the answer field, write at most about 50 words.'},personas:{plan:{label:'Plan with me',oneLine:'Weighs options with you and ends on one question.',instruction:'Plan instruction CHANGED.'}}}});
    expect(res.status).toBe(200);
    expect(chatInstruction({persona:'plan'})).toContain('Keep it to ONE short paragraph.');expect(chatInstruction({persona:'plan'})).not.toContain(defaults.prompts.chatLength);
    expect(prepareRequest(request).instruction).toContain('write at most about 50 words');expect(prepareRequest(request).instruction).not.toContain(defaults.prompts.invoked.length);
    expect(skillDiagramInstruction({text:'Skill text',names:['s']} as never)).toContain('Use only the Grove palette.');
    expect(PERSONAS.plan.instruction).toBe('Plan instruction CHANGED.');expect(chatInstruction({persona:'plan'})).toContain('Plan instruction CHANGED.');
-   expect(budgetTokens({inputTokens:100,outputTokens:10,cachedTokens:1000})).toBe(610);expect(nextTurnEstimate(100,1000)).toMatchObject({replay:500,allowance:1234,total:100+500+1234});
+   expect(textTokens("abcde")).toBe(1);
    expect(CHAT_LIMITS.historyPairs).toBe(1);
    await s.call('POST','/api/pipeline-config/reset',{});
    const after={chat:chatInstruction({persona:'plan'}),invoked:prepareRequest(request).instruction,skill:skillDiagramInstruction({text:'Skill text',names:['s']} as never),
-    plan:PERSONAS.plan.instruction,budget:budgetTokens({inputTokens:100,outputTokens:10,cachedTokens:1000}),estimate:nextTurnEstimate(100,1000)};
+    plan:PERSONAS.plan.instruction,estimate:textTokens("abcde")};
    expect(after).toEqual(before);
   });
  });
@@ -133,7 +132,7 @@ describe('PUT /api/pipeline-config',()=>{
   ['an unknown provider',{roles:{chat:'gpt-7'}},422,'invalid_value'],['an unknown safety label',{safetyLabels:{codex:'safe'}},422,'invalid_value'],
   ['a different provider for a role (no provider switch yet)',{roles:{chat:'codex'}},422,'provider_switch'],['a loosened safety label',{safetyLabels:{codex:'fenced'}},422,'locked'],
   ['a number below its range',{chat:{questionCharacters:0}},422,'invalid_value'],['a number above its range',{chat:{sources:9}},422,'invalid_value'],
-  ['a value above the hard maximum',{chat:{tokenBudget:1000001}},422,'invalid_value'],['a timeout above the hard maximum',{transport:{cliTimeoutMs:180001}},422,'invalid_value'],
+  ['a timeout above the hard maximum',{transport:{cliTimeoutMs:180001}},422,'invalid_value'],
   ['a budget above the cap',{conversation:{budgetUsd:5.01}},422,'invalid_value'],['a fraction where a whole number is needed',{chat:{sources:2.5}},422,'invalid_value'],
   ['a string for a number',{chat:{sources:'3'}},422,'invalid_value'],['a number for a mode',{personaModes:{chat:1}},422,'invalid_value'],['an unknown mode',{personaModes:{chat:'rant'}},422,'invalid_value'],
   ['an empty prompt',{prompts:{chatLength:'   '}},422,'invalid_value'],['a prompt over its length',{prompts:{chatLength:'x'.repeat(12001)}},422,'invalid_value'],
@@ -179,17 +178,28 @@ describe('POST /api/pipeline-config/reset',()=>{
  });
 });
 
+it('loads older overrides with retired chat caps while keeping supported settings',async()=>{
+ const dir=await temp(),file=path.join(dir,PIPELINE_CONFIG_FILE);
+ const saved=JSON.stringify({version:1,overrides:{chat:{tokenBudget:1200,requestReserve:400,rollingRequestCap:3},estimates:{cacheReadWeight:0.5,replyAllowance:700},diagram:{turnCapUsd:0.25},investigate:{budgetUsd:0.2},normalAnswerer:'codex'}});
+ await writeFile(file,saved);
+ const state=await new PipelineConfigStore(dir).load();
+ expect(state.warning).toBeUndefined();
+ expect(state.overrides).toEqual({chat:{rollingRequestCap:3},investigate:{budgetUsd:0.2},normalAnswerer:'codex'});
+ expect(state.effective.chat).toEqual({...defaults.chat,rollingRequestCap:3});
+ expect(await readFile(file,'utf8')).toBe(saved);
+});
+
 describe('a file that cannot be used',()=>{
  const corrupt:[string,string][]=[
   ['not JSON','{ this is not json'],['empty','' ],['an array','[]'],['the wrong version',JSON.stringify({version:2,overrides:{}})],['an extra key',JSON.stringify({version:1,overrides:{},extra:1})],
-  ['an unknown setting',JSON.stringify({version:1,overrides:{chat:{nope:1}}})],['a value that would loosen a limit',JSON.stringify({version:1,overrides:{chat:{tokenBudget:99999999}}})],
+  ['an unknown setting',JSON.stringify({version:1,overrides:{chat:{nope:1}}})],
   ['a locked id',JSON.stringify({version:1,overrides:{permission_gate:1}})],['a provider switch',JSON.stringify({version:1,overrides:{roles:{chat:'codex'}}})],['a loosened label',JSON.stringify({version:1,overrides:{safetyLabels:{kiro:'fenced'}}})],
   ['over 64 KB','{"version":1,"overrides":{"prompts":{"chatLength":"'+'z'.repeat(70*1024)+'"}}}'],
  ];
  it.each(corrupt)('%s: the defaults are in use, with a plain warning, and nothing is thrown, at start or on GET',async(_name,text)=>{
   const dir=await temp();await writeFile(path.join(dir,PIPELINE_CONFIG_FILE),text);
   const state=await new PipelineConfigStore(dir).activate();
-  expect(state.effective).toEqual(defaults);expect(state.warning).toBe(WARNING_UNREADABLE);expect(activePipelineConfig()).toEqual(defaults);expect(CHAT_LIMITS.tokenBudget).toBe(defaults.chat.tokenBudget);
+  expect(state.effective).toEqual(defaults);expect(state.warning).toBe(WARNING_UNREADABLE);expect(activePipelineConfig()).toEqual(defaults);
   const s=await server(dir);
   try{const body=await (await s.call('GET','/api/pipeline-config')).json();expect(body.effective).toEqual(defaults);expect(body.warning).toBe(WARNING_UNREADABLE);expect(JSON.stringify(body.warning)).not.toContain(dir);}finally{await s.close();}
   expect(await readFile(path.join(dir,PIPELINE_CONFIG_FILE),'utf8')).toBe(text); // the file is left as it was until the user saves again
@@ -243,7 +253,7 @@ describe('export and import',()=>{
  it('an import is checked by the same validator as a save: a locked id, an unknown key, a bad value, another format or extra keys are all refused and nothing is written',async()=>{
   await withServer(async(s,dir)=>{
    const doc=(overrides:unknown,extra:Record<string,unknown>={})=>({format:'aitiarch-pipeline-config',version:1,overrides,...extra});
-   const cases:[string,unknown][]=[['locked',doc({permission_gate:1})],['unknown',doc({chat:{nope:1}})],['range',doc({chat:{sources:99}})],['max',doc({chat:{tokenBudget:2000000}})],['switch',doc({roles:{chat:'codex'}})],
+   const cases:[string,unknown][]=[['locked',doc({permission_gate:1})],['unknown',doc({chat:{nope:1}})],['range',doc({chat:{sources:99}})],['switch',doc({roles:{chat:'codex'}})],
     ['format',{format:'other',version:1,overrides:{}}],['version',doc({},{version:2})],['extra',doc({},{extra:true})],['not an object',[1,2]],['no overrides',{format:'aitiarch-pipeline-config',version:1}]];
    for(const [name,body] of cases){const res=await s.call('PUT','/api/pipeline-config/import',body);expect(res.status,name).toBeGreaterThanOrEqual(400);expect(res.status,name).toBeLessThan(500);}
    expect(await files(dir)).toEqual([]);expect(activePipelineConfig()).toEqual(defaults);
