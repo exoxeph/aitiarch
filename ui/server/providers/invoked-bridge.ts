@@ -1,7 +1,6 @@
 // Provider-interface bridge only. Registry exposure requires reviewed invocation
 // selection and native-unit accounting; this module does not enable a capability.
 import {activePipelineConfig} from '../../shared/pipeline-config.ts';
-import type {CouncilCap} from '../../shared/council.ts';
 import {parseAnswerJson} from './answer-json.ts';
 import {prepareRequest,ProviderError,validateProviderResponse,type Provider} from './index.ts';
 import {runTurn,type TurnAdapter,type TurnResult} from './turn.ts';
@@ -9,17 +8,17 @@ import type {ModelEffort} from '../../shared/setup.ts';
 
 /** Content-free transport facts, including usage on rejected/invalid answers.
  * Total Codex tokens must never be invented as an input/output split. */
-export type InvokedTurnMetadata=Pick<TurnResult,'provider'|'status'|'usage'|'durationMs'|'code'|'blockedAttempts'|'overCap'>;
+export type InvokedTurnMetadata=Pick<TurnResult,'provider'|'status'|'usage'|'durationMs'|'code'|'blockedAttempts'>;
 export function createInvokedCodexBridge(options:{
- adapter:TurnAdapter;checkAvailability:Provider['checkAvailability'];cap:CouncilCap;
+ adapter:TurnAdapter;checkAvailability:Provider['checkAvailability'];deadlineMs:number;
  selection?:Readonly<ModelEffort>;
  profile?:'skill-diagram';
  onTurn:(metadata:InvokedTurnMetadata)=>Promise<void>;
  /** Revalidate the one-use review after metadata awaits, before any transport. */
  beforeTurn?:(packet:ReturnType<typeof prepareRequest>)=>Promise<void>;
 }):Provider {
- if(options.adapter.id!=='codex'||options.cap.unit!=='tokens')throw new Error('Codex invoked bridge requires the Codex token-cap transport.');
- const cap=structuredClone(options.cap),maxOutputBytes=activePipelineConfig().council.outputBytes;
+ if(options.adapter.id!=='codex')throw new Error('The Codex invoked bridge requires a Codex transport.');
+ const deadlineMs=options.deadlineMs,maxOutputBytes=activePipelineConfig().council.outputBytes;
  return {name:'codex',checkAvailability:options.checkAvailability,async invoke(request,invokeOptions){
   const skill=options.profile==='skill-diagram';
   if(request.chat||(skill?request.render!=='skill'||request.skillFormat!=='codex-svg'||!!invokeOptions?.imageInput:!!request.render||!!request.skillFormat))throw new ProviderError('unsupported_cli','This bridge supports structured requests without CLI session history.');
@@ -43,14 +42,13 @@ export function createInvokedCodexBridge(options:{
    }
   }};
   await options.beforeTurn?.(packet);
-  const turn=await runTurn(transport,{question,notes:[],outputFormat:'invoked-json',...(options.selection?{selection:options.selection}:{}),cap:{unit:cap.unit,amount:cap.amount},
-   deadlineMs:Math.min(cap.deadlineMs,invokeOptions?.timeoutMs??cap.deadlineMs),maxOutputBytes},invokeOptions?.signal);
+  const turn=await runTurn(transport,{question,notes:[],outputFormat:'invoked-json',...(options.selection?{selection:options.selection}:{}),
+   deadlineMs:Math.min(deadlineMs,invokeOptions?.timeoutMs??deadlineMs),maxOutputBytes},invokeOptions?.signal);
   await options.onTurn({provider:turn.provider,status:turn.status,usage:turn.usage,durationMs:turn.durationMs,
-   ...(turn.code?{code:turn.code}:{}),...(turn.blockedAttempts===undefined?{}:{blockedAttempts:turn.blockedAttempts}),...(turn.overCap?{overCap:true}:{})});
+   ...(turn.code?{code:turn.code}:{}),...(turn.blockedAttempts===undefined?{}:{blockedAttempts:turn.blockedAttempts})});
   if(skill&&turn.code==='output_limit')throw new ProviderError('output_limit','Codex returned more than the diagram output limit. No diagram was saved.');
   if(turn.status!=='ok')throw new ProviderError(invokeOptions?.signal?.aborted?'cancelled':turn.status==='timeout'?'timeout':turn.status==='unavailable'?'unsupported_cli':'provider_error',
    turn.status==='refused'?'Codex refused this request. No other provider was tried.':undefined);
-  if(skill&&turn.overCap)throw new ProviderError('output_limit','The Codex turn exceeded its approved token cap. No diagram was saved.');
   let parsed:unknown;
   try{parsed=parseAnswerJson(completion);}catch{throw new ProviderError('invalid_response');}
   if(skill){

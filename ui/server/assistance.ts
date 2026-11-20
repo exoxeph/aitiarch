@@ -17,7 +17,6 @@ import { ProductValidationError, validateProductResult, validationCounts, type V
 import { privateValidationLog } from './providers/failure-metrics.ts';
 import type { ExtrasFor } from './node-settings.ts';
 import { nodeFor, SKILLS_ONLY_WITH_SKILL_RENDERER, type SkillsReview } from '../shared/node-settings.ts';
-import type {CouncilCap} from '../shared/council.ts';
 import type {InvokedUsage} from '../shared/invoked-usage.ts';
 import type {RoleRouting} from './providers/routing.ts';
 import type {CodexSkillConsent} from './providers/codex-skills.ts';
@@ -113,7 +112,7 @@ export class Assistance {
     return { request: { ...base, persona: e.persona, ...(e.skills.loaded.length ? { skills: e.skills } : {}) }, names: e.names, review: e.review };
   }
   imageAvailability(){return this.reviews.imageAvailability();}
-  async preview(input: Invocation): Promise<ReturnType<typeof prepareRequest> & { skills?: SkillsReview;review?:{id:string;provider:string;cap:CouncilCap|null;modelSettings:import('../shared/setup.ts').ModelEffort;modelNotice?:string;images?:ReviewedImageManifest;codexSkills?:ReviewedCodexSkill[]} }> {
+  async preview(input: Invocation): Promise<ReturnType<typeof prepareRequest> & { skills?: SkillsReview;review?:{id:string;provider:string;modelSettings:import('../shared/setup.ts').ModelEffort;modelNotice?:string;images?:ReviewedImageManifest;codexSkills?:ReviewedCodexSkill[]} }> {
     const frozen = freezeInvocation(input);
     const reviews=frozen.renderer==='skill'?this.skillReviews:this.reviews;
     const selected=await reviews.selection();

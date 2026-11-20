@@ -2,7 +2,6 @@ import {needsSendReview,reviewBeforeSend,sendSummary} from '../chat/send-review.
 import {transient} from '../transient.ts';
 import {savedProviderLabel} from '../../shared/threads.ts';
 import {selectionLabel} from '../../shared/model-settings.ts';
-import {invokedUsageLabel,type InvokedUsage} from '../../shared/invoked-usage.ts';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { EditorView } from '@codemirror/view';
 import { captureAnchor } from '../../shared/anchors.ts';
@@ -28,7 +27,7 @@ import type {ReviewedImageManifest} from '../../shared/image-attachments.ts';
 const exactRequest=(packet:unknown)=>{const {skills:_skills,review:_review,...rest}=packet as Record<string,unknown>;return rest;};
 
 interface Draft { input: Invocation; packet?: unknown; error?: string; warnings?: string[];providerLabel?:string }
-interface Running { id: string; status: string; error?: string;usage?:InvokedUsage;notice?:string;sendDetails?:{packet:unknown;images:number} }
+interface Running { id: string; status: string; error?: string;notice?:string;sendDetails?:{packet:unknown;images:number} }
 export function useInvocations(path: string, view: RefObject<EditorView | null>, session: RefObject<NoteSession | null>,
   saved: (snapshot: InkSnapshot) => void) {
   const [draft, setDraft] = useState<Draft | null>(null), [jobs, setJobs] = useState<Running[]>([]);
@@ -73,7 +72,7 @@ export function useInvocations(path: string, view: RefObject<EditorView | null>,
           try {
             const result = await api.requestStatus(job.id);
             if (cancelled) return;
-            setJobs(all => all.map(j => j.id === job.id ? { ...j, status: result.status,usage:result.usage,notice:result.notice } : j));
+            setJobs(all => all.map(j => j.id === job.id ? { ...j, status: result.status,notice:result.notice } : j));
             if (['complete', 'error', 'cancelled'].includes(result.status)) merge(await api.ink(path));
           } catch (e) { if (!cancelled) setJobs(all => all.map(j => j.id === job.id ? { ...j,
             status: e instanceof ApiError && e.status === 404 ? 'interrupted' : j.status,
@@ -143,7 +142,6 @@ export function useInvocations(path: string, view: RefObject<EditorView | null>,
   // The ask/review form lives in the margin blob of the frozen selection (Enter to ask or send, Esc to cancel). The top panel
   // only shows it as a fallback when that blob is not on screen (narrow layout), plus the job status lines.
   const sendRef = useRef<HTMLButtonElement>(null), hasPacket = draft?.packet !== undefined&&imagesReviewed;
-  const reviewedCap=(draft?.packet as {review?:{cap?:{unit:string;amount:number}|null}}|undefined)?.review?.cap;
   const modelNotice=(draft?.packet as {review?:{modelNotice?:string}}|undefined)?.review?.modelNotice;
   const stepNode = draft ? nodeFor(draft.input.action, draft.input.question) : 'ask', persona = useNodeSettings(stepNode);
   // Visualize only: who draws the diagram. Skill needs a skill attached to the Visualize step (Settings); Built-in is always there and the default.
@@ -208,7 +206,6 @@ export function useInvocations(path: string, view: RefObject<EditorView | null>,
     {hasPacket&&<CodexSkillsReview skills={reviewedSkills}/>}
     {hasPacket && modelNotice && <p className="small muted">{modelNotice}</p>}
     {hasPacket && <p className="small muted ask-hint">{canSendImages?'Enter to send · Esc to cancel':'Review the updated attachments before sending.'}</p>}
-    {hasPacket&&reviewedCap&&<p className="small muted">{providerLabel} allowance for this request: {reviewedCap.amount.toLocaleString()} {reviewedCap.unit}. Usage is reported after the turn; if it is not reported, the full allowance is charged conservatively. Another request needs a new review.</p>}
     {draft.error && <p role="alert">{draft.error}</p>}
     {draft.warnings?.map(warning => <p role="note" key={warning}>{warning}</p>)}
     <div className="attach-actions">{hasPacket
@@ -223,7 +220,6 @@ export function useInvocations(path: string, view: RefObject<EditorView | null>,
       {j.error && <span role="alert">{j.error}</span>}
       {['pending', 'queued'].includes(j.status) && <button onClick={() => void api.cancelRequest(j.id).catch(() => setJobs(all => all.map(k => k.id === j.id ? { ...k, error: 'Cancellation could not be confirmed.' } : k)))}>Cancel request</button>}
       {j.status === 'persistence_error' && <button onClick={() => void api.retryInkSave(j.id).then(async () => { merge(await api.ink(path)); setJobs(all => all.map(k => k.id === j.id ? { ...k, status: 'complete' } : k)); }).catch(() => {})}>Retry saving answer (no new call)</button>}
-      {j.usage&&<span className="small muted">{invokedUsageLabel(j.usage)}</span>}
       {j.notice&&<span role="status">{j.notice}</span>}
     </div>)}
   </div>;

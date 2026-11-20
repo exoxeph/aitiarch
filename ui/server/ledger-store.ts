@@ -10,7 +10,13 @@ import {IMAGE_SEND_MAX_BYTES,IMAGE_SEND_MAX_COUNT} from '../shared/image-attachm
 export interface InvokedAudit extends InvokedUsage {status:TurnStatus;durationMs:number}
 export function validInvokedAudit(v:unknown):v is InvokedAudit {
  if(!validInvokedUsage(v))return false;const x=v as InvokedAudit;
- return Object.keys(x).sort().join()==='amount,budgetCharge,cap,durationMs,overCap,provider,status,unit'&&['ok','refused','unavailable','timeout','error'].includes(x.status)&&typeof x.durationMs==='number'&&Number.isFinite(x.durationMs)&&x.durationMs>=0;
+ const keys=Object.keys(x).sort().join();
+ if(keys==='amount,budgetCharge,cap,durationMs,overCap,provider,status,unit'){
+  // Keep historical events readable without applying their old charge to new turns.
+  const {cap,budgetCharge,overCap}=x as InvokedAudit&{cap:number;budgetCharge:number;overCap:boolean};
+  if(!Number.isFinite(cap)||cap<=0||cap>100000||budgetCharge!==(x.amount??cap)||overCap!==(x.amount!==null&&x.amount>cap))return false;
+ }else if(keys!=='amount,durationMs,provider,status,unit')return false;
+ return ['ok','refused','unavailable','timeout','error'].includes(x.status)&&typeof x.durationMs==='number'&&Number.isFinite(x.durationMs)&&x.durationMs>=0;
 }
 export interface CouncilAudit {provider:'claude'|'codex'|'kiro';status:TurnStatus;usage:TurnUsage[];durationMs:number;/** How many code attempts the host blocked. A count only, never content. */blockedAttempts?:number;overCap?:boolean}
 export function validCouncilAudit(v:unknown):v is CouncilAudit{

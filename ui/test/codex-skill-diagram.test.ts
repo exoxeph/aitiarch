@@ -54,7 +54,7 @@ it('reviews, stages privately and publishes only on a byte-exact human insertion
  expect(descriptorFromAdapter(f.adapter,{detect:f.detect}).capabilities['skill-diagram']).toBe(false);
  await expect(f.assistance.start(f.input)).rejects.toThrow(/review/i);
  const packet=await f.assistance.preview(f.input);
- expect(packet.review).toMatchObject({provider:'codex',cap:{unit:'tokens'}});
+ expect(packet.review).toMatchObject({provider:'codex'});
  expect(packet.instruction).toContain('"svg"');
  const item=await f.run(),ref=item.skillDiagram!;
  expect(item.generation).toMatchObject({status:'complete',provider:'codex'});
@@ -108,7 +108,12 @@ it.each([
  expect(await readFile(f.record)).toEqual(expect.any(Buffer));
  expect(await readFile(f.file)).toEqual(encoded(note));expect(f.fallback).not.toHaveBeenCalled();
 });
-it.each(['refusal','tool','overcap','claims'])('rejects %s before staging',async(kind)=>{
+it('stages a valid drawing even when the CLI reports high usage',async()=>{
+ const f=await fixture(svg(),'overcap'),item=await f.run();
+ expect(item.generation?.status).toBe('complete');
+ expect(item.skillDiagram?.stage).toMatch(/^[a-f0-9]{32}$/);
+});
+it.each(['refusal','tool','claims'])('rejects %s before staging',async(kind)=>{
  const f=await fixture(svg(),kind),item=await f.run();
  expect(item.generation?.status).toBe('error');expect(item.skillDiagram).toBeUndefined();expect(f.fallback).not.toHaveBeenCalled();
 });

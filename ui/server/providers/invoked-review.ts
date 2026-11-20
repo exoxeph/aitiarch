@@ -4,7 +4,6 @@ import {PathError} from '../paths.ts';import {textHash} from '../anchor-cache.ts
 import {appendLedger,type LedgerStore} from '../ledger-store.ts';
 import {activePipelineConfig} from '../../shared/pipeline-config.ts';
 import {invokedUsage,type InvokedUsage} from '../../shared/invoked-usage.ts';
-import type {CouncilCap} from '../../shared/council.ts';
 import type {RoleRouting} from './routing.ts';import type {ProviderDescriptor} from './registry.ts';
 import type {Provider,Request} from './index.ts';
 import {CONFIRM_CODEX_SKILLS,type CodexSkillConsent} from './codex-skills.ts';
@@ -15,7 +14,7 @@ import type {ReviewedImageManifest,ImageAvailability} from '../../shared/image-a
 import {confirmImageManifest,reviewImageManifest} from '../chat/image-review.ts';
 import type {ImageStore} from '../image-store.ts';
 import type {ImageDeliveryInput} from './image-transport.ts';
-export interface ReviewedInvocation {created:number;fingerprint:string;packet:string;contextKey:string;provider:ProviderDescriptor;cap:CouncilCap|null;images?:ReviewedImageManifest;skillKey?:string}
+export interface ReviewedInvocation {created:number;fingerprint:string;packet:string;contextKey:string;provider:ProviderDescriptor;deadlineMs?:number;images?:ReviewedImageManifest;skillKey?:string}
 export const staleReview=()=>new PathError(409,'stale_review','The request or selected provider changed. Review again before sending. No provider was called.');
 export class ProviderReviews {
  private reviews=new Map<string,ReviewedInvocation>();
@@ -52,8 +51,8 @@ export class ProviderReviews {
  async assert(review:ReviewedInvocation){
   const current=await this.selection();let freshKey:string|undefined;
   try{freshKey=await current?.currentContextKey?.(this.role);}catch{throw staleReview();}
-  const cap=review.provider.id==='codex'?activePipelineConfig().council.caps.codex:null;
-  if(!current||Date.now()-review.created>600000||review.contextKey!==current.contextKey||review.contextKey!==freshKey||review.provider.id!==current.provider.id||JSON.stringify(review.cap)!==JSON.stringify(cap))throw staleReview();
+  if(!current||Date.now()-review.created>600000||review.contextKey!==current.contextKey||review.contextKey!==freshKey||review.provider.id!==current.provider.id)throw staleReview();
+  if(review.deadlineMs!==undefined&&review.deadlineMs!==activePipelineConfig().council.caps.codex.deadlineMs)throw staleReview();
   if(review.images&&!current.imageSupport.available)throw staleReview();
   if(review.skillKey!==undefined){
    if(!this.skills)throw staleReview();
@@ -61,11 +60,11 @@ export class ProviderReviews {
   }
  }
  issue(selected:NonNullable<Awaited<ReturnType<ProviderReviews['selection']>>>,fingerprint:string,packet:unknown,images?:ReviewedImageManifest,skills?:{key?:string;skills:ReviewedCodexSkill[]}){
-  const id=images?.sendId??randomUUID(),cap=selected.provider.id==='codex'?structuredClone(activePipelineConfig().council.caps.codex):null;
+  const id=images?.sendId??randomUUID(),deadlineMs=selected.provider.id==='codex'?activePipelineConfig().council.caps.codex.deadlineMs:undefined;
   for(const [key,value] of this.reviews)if(Date.now()-value.created>600000)this.reviews.delete(key);
   if(this.reviews.size>=100)this.reviews.delete(this.reviews.keys().next().value!);
-  this.reviews.set(id,{created:Date.now(),fingerprint,packet:JSON.stringify(packet),contextKey:selected.contextKey,provider:selected.provider,cap,...(images?{images:structuredClone(images)}:{}),skillKey:skills?.key});
-  return {id,provider:selected.provider.id,cap,modelSettings:selected.provider.selection??{model:null,effort:null},
+  this.reviews.set(id,{created:Date.now(),fingerprint,packet:JSON.stringify(packet),contextKey:selected.contextKey,provider:selected.provider,deadlineMs,...(images?{images:structuredClone(images)}:{}),skillKey:skills?.key});
+  return {id,provider:selected.provider.id,modelSettings:selected.provider.selection??{model:null,effort:null},
    ...(selected.modelNotice?{modelNotice:selected.modelNotice}:{}),...(images?{images}:{}),...(skills?.skills.length?{codexSkills:skills.skills}:{})};
  }
  async reviewImages(store:ImageStore,selected:Awaited<ReturnType<ProviderReviews['selection']>>,ids:readonly string[]|undefined){
@@ -101,11 +100,11 @@ export class ProviderReviews {
   }};
   let accounted=false;
   const factory=this.factory(review.provider);
-  return factory!({cap:review.cap!,beforeTurn:async(packet)=>{
+  return factory!({deadlineMs:review.deadlineMs!,beforeTurn:async(packet)=>{
    await this.assert(review);
    if(JSON.stringify(packet)!==review.packet)throw staleReview();
   },onTurn:async(metadata:InvokedTurnMetadata)=>{
-   if(accounted)return;const usage=invokedUsage(metadata.usage,review.cap!.amount);accounted=true;report(usage);
+   if(accounted)return;const usage=invokedUsage(metadata.usage);accounted=true;report(usage);
    const saved=await appendLedger(ledger,{id:textHash('invoked:'+target.requestId),inkId:target.id,requestId:target.requestId,note:target.note,event:'invoked_turn',at:new Date().toISOString(),invoked:{...usage,status:metadata.status,durationMs:metadata.durationMs}});
    if(!saved)report(usage,'Usage ledger unavailable; the event is queued for retry. The answer is preserved.');
   }});

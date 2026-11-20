@@ -95,8 +95,8 @@ it.each(['normal-chat','council','invoked','thread-reply'] as const)('snapshot b
  expect(selected.selection).toEqual({model:'selected-model',effort:null});
  setup.providers.codex.roles[role]!.model='changed';await saveMachineSetup(dir,setup);
  await runTurn(selected.createToollessAdapter(),input);
- if(role==='invoked')selected.createInvokedProvider!({cap:{unit:'tokens',amount:1000,deadlineMs:3000},onTurn:async()=>{}});
- if(role==='thread-reply')selected.createThreadProvider!({cap:{unit:'tokens',amount:1000,deadlineMs:3000},onTurn:async()=>{}});
+ if(role==='invoked')selected.createInvokedProvider!({deadlineMs:3000,onTurn:async()=>{}});
+ if(role==='thread-reply')selected.createThreadProvider!({deadlineMs:3000,onTurn:async()=>{}});
  expect(seen.length).toBeGreaterThan(0);expect(seen.every(v=>JSON.stringify(v)===JSON.stringify({model:'selected-model',effort:null}))).toBe(true);
 });
 it('Claude captures per-request settings and leaves the reusable provider Default',async()=>{

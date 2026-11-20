@@ -19,7 +19,7 @@ import {ProviderRegistry,descriptorFromAdapter,compatibleDefaults} from '../serv
 import {createInvokedCodexBridge} from '../server/providers/invoked-bridge.ts';
 import type {RoleRouting} from '../server/providers/routing.ts';
 import {prepareRequest} from '../server/providers/index.ts';
-import {activePipelineConfig,setActivePipelineConfig} from '../shared/pipeline-config.ts';
+import {setActivePipelineConfig} from '../shared/pipeline-config.ts';
 import {appendLedger} from '../server/ledger-store.ts';
 
 // All disk reads and subprocesses below use synthetic fixtures and a fresh config.
@@ -29,11 +29,11 @@ afterEach(()=>{vi.unstubAllEnvs();vi.restoreAllMocks();setActivePipelineConfig(n
 const note='# Fixture\n\nThe queue is bounded.\n\nKeep this paragraph.\n';
 const request:Request={id:'bridge-one',action:'think',question:'',selection:'The queue is bounded.',note,decisions:[],turns:[]};
 const generation=(provider:string)=>({requestId:request.id,action:'think',provider,model:null,createdAt:'2026-11-17T00:00:00.000Z',status:'complete',evidence:[],dismissed:false}) as Generation;
-const limit={unit:'tokens' as const,amount:40000,deadlineMs:5000};
+const deadlineMs=5000;
 const resultText=JSON.stringify({answer:'Use a bounded queue.',claims:[{sourceId:'N1',quote:'The queue is bounded.'}]});
 async function bridge(adapter:TurnAdapter,turns:unknown[]=[]){
  const {createInvokedCodexBridge}=await import('../server/providers/invoked-bridge.ts');
- return createInvokedCodexBridge({adapter,checkAvailability:async()=>({available:true}),cap:limit,onTurn:async metadata=>{turns.push(metadata);}});
+ return createInvokedCodexBridge({adapter,checkAvailability:async()=>({available:true}),deadlineMs,onTurn:async metadata=>{turns.push(metadata);}});
 }
 it('rejects skill text on a Codex bridge without a send review callback',async()=>{
  const provider=await bridge(fakeAdapter([{type:'complete',answer:resultText}]));
@@ -72,12 +72,12 @@ it('advertises Codex invoked only with the actual bridge factory, never thread-r
 });
 it('requires a review and runs its pinned Codex, not the legacy Claude provider',async()=>{
  const f=await routed();await expect(f.assistance.start(f.input)).rejects.toThrow(/Review/);
- const packet=await f.assistance.preview(f.input);expect(packet.review).toMatchObject({provider:'codex',cap:{unit:'tokens',amount:40000}});
+ const packet=await f.assistance.preview(f.input);expect(packet.review).toMatchObject({provider:'codex'});
  await f.assistance.start({...f.input,reviewId:packet.review!.id});await f.assistance.wait(request.id);
  expect(f.calls).toHaveLength(1);expect(f.invoke).not.toHaveBeenCalled();
  expect((await f.ink.read('fixture.md')).document.items[0].generation).toMatchObject({provider:'codex',status:'complete'});
  const ledger=await f.assistance.ledger.read();expect(ledger.events.filter(e=>e.event==='invoked_turn')).toHaveLength(1);
- expect(ledger.events.find(e=>e.event==='invoked_turn')).toMatchObject({invoked:{provider:'codex',unit:'tokens',amount:35,budgetCharge:35,cap:40000}});
+ expect(ledger.events.find(e=>e.event==='invoked_turn')).toMatchObject({invoked:{provider:'codex',unit:'tokens',amount:35}});
  await f.assistance.event('fixture.md',request.id,'shown');await f.assistance.event('fixture.md',request.id,'shown');
  expect((await f.assistance.ledger.read()).events.filter(e=>e.event==='invoked_turn')).toHaveLength(1);
 });
@@ -88,12 +88,13 @@ it.each(['provider','settings','request'])('rejects stale %s review before any p
  const input={...f.input,reviewId:packet.review!.id,...(change==='request'?{question:'A changed question.'}:{})};
  await expect(f.assistance.start(input)).rejects.toThrow(/Review again/);expect(f.calls).toHaveLength(0);expect(f.invoke).not.toHaveBeenCalled();
 });
-it('records missing usage as not reported, charges the approved cap, and consumes the review once',async()=>{
+it('records missing usage without charging for it and consumes the review once',async()=>{
  const f=await routed([{type:'complete',answer:resultText}]);const packet=await f.assistance.preview(f.input);
  await f.assistance.start({...f.input,reviewId:packet.review!.id});await f.assistance.wait(request.id);
  const row=(await f.assistance.ledger.read()).events.find(e=>e.event==='invoked_turn');
- expect(row).toMatchObject({invoked:{provider:'codex',unit:'tokens',amount:null,budgetCharge:40000,cap:40000}});
- expect(f.assistance.status(request.id)).toMatchObject({usage:{amount:null,unit:'tokens',budgetCharge:40000}});
+ expect(row).toMatchObject({invoked:{provider:'codex',unit:'tokens',amount:null}});
+ expect(f.assistance.status(request.id)).toMatchObject({usage:{amount:null,unit:'tokens'}});
+ expect(row?.invoked).not.toHaveProperty('budgetCharge');
  await expect(f.assistance.start({...f.input,id:'another-request',reviewId:packet.review!.id})).rejects.toThrow(/Review/);
  expect(f.calls).toHaveLength(1);
 });
@@ -102,19 +103,16 @@ it('keeps default Claude prompt bytes identical with a routed review',async()=>{
  const preview=await f.assistance.preview(f.input);const {review:_,...packet}=preview;
  expect(JSON.stringify(packet)).toBe(JSON.stringify(prepareRequest(request)));
 });
-it('rejects a changed cap and an expired review without running a provider',async()=>{
+it('rejects an expired review without running a provider',async()=>{
  const f=await routed();const packet=await f.assistance.preview(f.input);
- const config=structuredClone(activePipelineConfig());config.council.caps.codex.amount=50000;setActivePipelineConfig(config);
- await expect(f.assistance.start({...f.input,reviewId:packet.review!.id})).rejects.toThrow(/Review again/);
- setActivePipelineConfig(null);const fresh=await f.assistance.preview(f.input);
  const now=Date.now();vi.spyOn(Date,'now').mockReturnValue(now+600001);
- await expect(f.assistance.start({...f.input,reviewId:fresh.review!.id})).rejects.toThrow(/Review again/);
+ await expect(f.assistance.start({...f.input,reviewId:packet.review!.id})).rejects.toThrow(/Review again/);
  expect(f.calls).toHaveLength(0);
 });
-it('keeps an after-turn over-cap answer and requires another explicit review',async()=>{
+it('records high reported usage and consumes the review once',async()=>{
  const f=await routed([{type:'usage',usage:{unit:'tokens',amount:50000,afterTurn:true}},{type:'complete',answer:resultText}]);
  const preview=await f.assistance.preview(f.input);await f.assistance.start({...f.input,reviewId:preview.review!.id});await f.assistance.wait(request.id);
- expect(f.assistance.status(request.id)).toMatchObject({status:'complete',usage:{amount:50000,overCap:true,budgetCharge:50000}});
+ expect(f.assistance.status(request.id)).toMatchObject({status:'complete',usage:{amount:50000}});
  await expect(f.assistance.start({...f.input,id:'next-request',reviewId:preview.review!.id})).rejects.toThrow(/Review/);
  expect(f.calls).toHaveLength(1);
 });
@@ -196,7 +194,7 @@ it('runs the real pinned transport against a fake Codex CLI and persists/reloads
 it('does not fall back when the selected bridge is unavailable',async()=>{
  const {createInvokedCodexBridge}=await import('../server/providers/invoked-bridge.ts');
  const start=vi.fn();
- const provider=createInvokedCodexBridge({adapter:{id:'codex',label:'Codex',safetyLabel:'contained',startTurn:start},cap:limit,
+ const provider=createInvokedCodexBridge({adapter:{id:'codex',label:'Codex',safetyLabel:'contained',startTurn:start},deadlineMs,
   checkAvailability:async()=>({available:false,code:'unsupported_cli',message:'Codex version not supported.'}),onTurn:async()=>{}});
  await expect(provider.invoke(request)).rejects.toThrow('Codex version not supported.');expect(start).not.toHaveBeenCalled();
 });

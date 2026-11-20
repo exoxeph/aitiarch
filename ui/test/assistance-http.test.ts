@@ -60,14 +60,14 @@ it('routes an authenticated reviewed Codex invocation end-to-end without Claude,
   const input={id:'codex-http-request',path:'fixture.md',text,from:0,to:text.trim().length,action:'think',question:''};
   expect((await (await fetch(origin+'/api/assistance',{headers})).json()).provider).toBe('codex');
   const denied=await put('/api/assistance/invoke',input);expect(denied.status).toBe(409);expect((await denied.json()).message).toContain('Review again');
-  const packet=await (await put('/api/assistance/preview',input)).json();expect(packet.review).toMatchObject({provider:'codex',cap:{unit:'tokens',amount:40000}});
+  const packet=await (await put('/api/assistance/preview',input)).json();expect(packet.review).toMatchObject({provider:'codex'});
   const sent=await put('/api/assistance/invoke',{...input,reviewId:packet.review.id});expect(sent.status).toBe(202);
   let state:{status:string;usage?:unknown}={status:'pending'};
   for(let n=0;n<100;n++){
    state=await (await fetch(origin+'/api/assistance/status?id='+input.id,{headers})).json();if(state.status==='complete'||state.status==='error')break;
    await new Promise(r=>setTimeout(r,10));
   }
-  expect(state).toMatchObject({status:'complete',usage:{provider:'codex',unit:'tokens',amount:35,budgetCharge:35}});
+  expect(state).toMatchObject({status:'complete',usage:{provider:'codex',unit:'tokens',amount:35}});
   const ink=await (await fetch(origin+'/api/ink?path=fixture.md',{headers})).json();expect(ink.document.items[0].generation.provider).toBe('codex');
   const ledger=JSON.parse(await readFile(path.join(project,'ledger.json'),'utf8'));expect(ledger.events.filter((e:any)=>e.event==='invoked_turn')).toHaveLength(1);
   expect(JSON.stringify(ledger)).not.toContain('Use a bounded queue.');

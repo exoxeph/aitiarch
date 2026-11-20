@@ -17,7 +17,6 @@ import {CodexSkillsReview} from '../skills/CodexSkillsReview.tsx';
 import type {ReviewedCodexSkill} from '../../shared/invocation.ts';
 import {SkillsReviewList} from '../skills/SkillsReviewList.tsx';
 import type {SkillsReview} from '../../shared/node-settings.ts';
-import {invokedUsageLabel,type InvokedUsage} from '../../shared/invoked-usage.ts';
 /** The persistence notice lives in the one status spot at the bottom of the app; if that is not mounted it renders in place. */
 const statusLabel=(s:string)=>({open:'Open',resolved:'Resolved',dismissed:'Dismissed',orphaned:'Needs re-attaching',has_takeaway:'Takeaway written',skipped:'Takeaway skipped'} as Record<string,string>)[s]??s;
 const statusNotice=(node:ReactNode)=>{const slot=document.getElementById('status-notice-slot');return slot?createPortal(node,slot):node;};
@@ -67,17 +66,17 @@ export function ThreadPanel(props:Props){
 function ThreadCard({item,path,version,saved,insert,memory,visible=true,showIgnoreNotice=true}:Props&{item:InkItem;memory:Map<string,MemoryDraft>}){
  const key=path+':'+item.id;let entry=memory.get(key);if(!entry){entry={text:'',revision:null,loaded:false,dirty:false,enabled:false,sequence:0,queue:Promise.resolve()};memory.set(key,entry);}const draft=entry;
  const [text,setText]=useState(draft.text),[draftNotice,setDraftNotice]=useState(false),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[confirmDelete,setConfirmDelete]=useState(false);
- const [question,setQuestion]=useState(''),[review,setReview]=useState<null|{purpose:'followup'|'summary';replyId:string;parentId:string;provider:string;required:boolean;from:string|null;description:string;packet:unknown;noteVersion:string;question:string;skills?:SkillsReview;modelSettings?:import('../../shared/setup.ts').ModelEffort;reviewId?:string;cap?:{amount:number;unit:string}|null;images?:ReviewedImageManifest;codexSkills?:ReviewedCodexSkill[]}>(null),[confirmed,setConfirmed]=useState(false);
+ const [question,setQuestion]=useState(''),[review,setReview]=useState<null|{purpose:'followup'|'summary';replyId:string;parentId:string;provider:string;required:boolean;from:string|null;description:string;packet:unknown;noteVersion:string;question:string;skills?:SkillsReview;modelSettings?:import('../../shared/setup.ts').ModelEffort;reviewId?:string;images?:ReviewedImageManifest;codexSkills?:ReviewedCodexSkill[]}>(null),[confirmed,setConfirmed]=useState(false);
  const [direct,setDirect]=useState(false);
  const imageDraft=useChatImages(null,setNotice,'thread',visible);
  const reviewedIds=review?.images?.images.map(image=>image.id);
  const sameImages=!reviewedIds||reviewedIds.length===imageDraft.images.length&&reviewedIds.every((id,index)=>id===imageDraft.images[index].id);
- const [accounting,setAccounting]=useState<Record<string,{usage:InvokedUsage;notice?:string}>>({});
+ const [ledgerNotices,setLedgerNotices]=useState<Record<string,string>>({});
  const [saveFailures,setSaveFailures]=useState<string[]>([]);
  const mounted=useRef(true),card=useRef<HTMLElement|null>(null),seen=useRef(new Set<string>()),live=useRef({item,version,saved});live.current={item,version,saved};
  const t=item.thread??newThread(item),revealed=t.takeaway.state!=='untouched'||t.summary.revealedAt!==null;
  useEffect(()=>{let cancelled=false;const pending=[...t.followups,...(t.summary.reply?[t.summary.reply]:[])].filter(r=>r.generation.status==='pending');
-  const check=async()=>{for(const r of [...t.followups,...(t.summary.reply?[t.summary.reply]:[])]){try{const s=await api.threadCall<{status:string;usage?:InvokedUsage;notice?:string}>('status',{path,id:item.id,replyId:r.id});if(!cancelled){if(s.status==='persistence')setSaveFailures(all=>all.includes(r.id)?all:[...all,r.id]);if(s.usage)setAccounting(all=>({...all,[r.id]:{usage:s.usage!,notice:s.notice}}));}}catch{}}};
+  const check=async()=>{for(const r of [...t.followups,...(t.summary.reply?[t.summary.reply]:[])]){try{const s=await api.threadCall<{status:string;notice?:string}>('status',{path,id:item.id,replyId:r.id});if(!cancelled){if(s.status==='persistence')setSaveFailures(all=>all.includes(r.id)?all:[...all,r.id]);if(s.notice){const notice=s.notice;setLedgerNotices(all=>({...all,[r.id]:notice}));}}}catch{}}};
   void check();const timer=pending.length?setInterval(()=>void check(),800):undefined;return()=>{cancelled=true;clearInterval(timer);};
  },[path,item.id,t.followups,t.summary.reply]);
  const update=(s:InkSnapshot)=>live.current.saved(s);
@@ -119,10 +118,10 @@ function ThreadCard({item,path,version,saved,insert,memory,visible=true,showIgno
    const a=await api.assistance(),notice=await api.threadCall<{required:boolean;from:string|null;to:string;description:string}>('notice',{path,id:item.id});
    const replies=[initial,...t.followups,...(t.summary.reply?[t.summary.reply]:[])].filter(r=>r.generation.status==='complete');
    const imageIds=purpose==='followup'?imageDraft.images.map(image=>image.id):[];
-   const replyId=crypto.randomUUID(),parentId=replies.at(-1)?.id??item.id,response=await api.threadCall<{packet:unknown;noteVersion:string;skills?:SkillsReview;review?:{id:string;provider:string;modelSettings?:import('../../shared/setup.ts').ModelEffort;cap:{amount:number;unit:string}|null;images?:ReviewedImageManifest;codexSkills?:ReviewedCodexSkill[]};notice?:typeof notice}>('preview',{path,id:item.id,purpose,question,replyId,parentId,...(imageIds.length?{imageIds}:{})});
+   const replyId=crypto.randomUUID(),parentId=replies.at(-1)?.id??item.id,response=await api.threadCall<{packet:unknown;noteVersion:string;skills?:SkillsReview;review?:{id:string;provider:string;modelSettings?:import('../../shared/setup.ts').ModelEffort;images?:ReviewedImageManifest;codexSkills?:ReviewedCodexSkill[]};notice?:typeof notice}>('preview',{path,id:item.id,purpose,question,replyId,parentId,...(imageIds.length?{imageIds}:{})});
    const pinnedNotice=response.notice??notice;
    if(imageIds.length&&!response.review?.images)throw Error('The attachments were not reviewed. Review the reply again.');
-   const prepared={purpose,replyId,parentId,provider:response.review?.provider??a.provider??'claude',question,...pinnedNotice,...response,modelSettings:response.review?.modelSettings,reviewId:response.review?.id,cap:response.review?.cap,images:response.review?.images,codexSkills:response.review?.codexSkills};
+   const prepared={purpose,replyId,parentId,provider:response.review?.provider??a.provider??'claude',question,...pinnedNotice,...response,modelSettings:response.review?.modelSettings,reviewId:response.review?.id,images:response.review?.images,codexSkills:response.review?.codexSkills};
    const blocking=needsSendReview(reviewBeforeSend(),purpose==='summary'||pinnedNotice.required||Boolean(prepared.codexSkills?.length));
    const reviewed=prepared.images?.images??[];
    if(imageIds.length!==reviewed.length||reviewed.some((image,index)=>image.id!==imageIds[index]))throw Error('The attachments changed. Review the reply again.');
@@ -145,7 +144,7 @@ function ThreadCard({item,path,version,saved,insert,memory,visible=true,showIgno
   {quoteShown(item)&&<blockquote>{item.anchor.quote}</blockquote>}
   <p className="small muted">{statusLabel(threadStatus(item))}{item.attachment.status==='orphaned'?' · Re-attach using the orphan list above. Your takeaway is preserved.':''}</p>
   <ReplyStack replies={[initial,...t.followups]} question={id=>recalledQuestion(path,id)??questionPlaceholder} cancel={replyId=>void api.threadCall('cancel',{path,id:item.id,replyId})} onAdd={r=>card.current?.dispatchEvent(new CustomEvent('bring-thought',{bubbles:true,detail:{id:item.id,...(r.id===item.id?{}:{replyId:r.id})}}))}/>
-  {Object.entries(accounting).map(([id,a])=><p className="small muted" key={id}>{invokedUsageLabel(a.usage)}{a.notice&&<span role="status">{a.notice}</span>}</p>)}
+  {Object.entries(ledgerNotices).map(([id,notice])=><p className="small muted" role="status" key={id}>{notice}</p>)}
   {notice&&<p role="alert">{notice}</p>}
   {saveFailures.filter(id=>[...t.followups,...(t.summary.reply?[t.summary.reply]:[])].some(r=>r.id===id&&r.generation.status==='pending')).map(id=><p key={id} role="alert">{failureLabels.persistence}<button onClick={async()=>{try{update(await api.threadCall<InkSnapshot>('retry-save',{path,id:item.id,replyId:id}));setSaveFailures(all=>all.filter(x=>x!==id));}catch(e){fail(e);}}}>Retry saving reply (no new call)</button></p>)}
   {draftNotice&&showIgnoreNotice&&statusNotice(<span className="status-notice" role="note"><span className="status-notice-text" title="To save drafts privately, add /ui-state.json* to this folder's .gitignore.">Your draft stays in memory for now. To save it privately, add <code>/ui-state.json*</code> to this folder’s <code>.gitignore</code>.</span>
@@ -163,7 +162,6 @@ function ThreadCard({item,path,version,saved,insert,memory,visible=true,showIgno
   {review&&direct&&<details className="send-details"><summary>{sendSummary('Thread context',reviewedIds?.length??0)}</summary><pre>{JSON.stringify(review.packet,null,2)}</pre></details>}
   {review&&!direct&&<section className="thread-request" aria-label="Review thread request"><p>Send to {providerLabel(review.provider)}. Note and selection frozen by version; changes require a new review.</p>
    <p className="small muted">{selectionLabel(review.modelSettings)}. Each reply uses a fresh CLI context with only the reviewed app-kept history.</p>
-   {review.cap&&<p className="small muted">Allowance for this request: {review.cap.amount.toLocaleString()} {review.cap.unit}. Reported after the turn; if unreported, the full allowance is charged conservatively. Another reply needs a new review.</p>}
    <SkillsReviewList review={review.skills}/>
    <CodexSkillsReview skills={review.codexSkills}/>
    <details><summary>Exact redacted request</summary><pre>{JSON.stringify(review.packet,null,2)}</pre></details>

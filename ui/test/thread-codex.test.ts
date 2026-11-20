@@ -45,10 +45,10 @@ it('requires a pinned review, rejects a stale provider, and never falls back',as
  await expect(f.runtime.start({...i,reviewId:p.review!.id})).rejects.toThrow('Review');expect(f.calls).toHaveLength(0);expect(f.legacy).not.toHaveBeenCalled();
 });
 it('stores/reloads mixed provider identities and native accounting exactly once without markdown edits',async()=>{
- const f=await fixture();const p=await f.send();expect(p.review).toMatchObject({provider:'codex',cap:{unit:'tokens',amount:40000}});
+ const f=await fixture();const p=await f.send();expect(p.review).toMatchObject({provider:'codex'});
  const loaded=(await (await InkStore.open(root)).read('fixture.md')).document.items[0];
  expect(loaded.generation?.provider).toBe('claude');expect(loaded.thread?.followups[0]).toMatchObject({body:'Use a bounded queue.',generation:{provider:'codex',status:'complete'}});
- expect(f.runtime.accounting('r1')).toMatchObject({usage:{unit:'tokens',amount:35,budgetCharge:35}});
+ expect(f.runtime.accounting('r1')).toMatchObject({usage:{unit:'tokens',amount:35}});
  await f.threads.shown('fixture.md','t1','r1');await f.threads.shown('fixture.md','t1','r1');
  expect((await f.threads.ledger.read()).events.filter(e=>e.event==='invoked_turn')).toHaveLength(1);
  expect(await readFile(path.join(root,'fixture.md'))).toEqual(f.bytes);expect(await readFile(path.join(root,'ink/fixture.ink.json'),'utf8')).not.toContain('What should change?');
@@ -61,7 +61,7 @@ it('requires the continuity confirmation and replays bounded redacted app answer
 });
 it('unknown usage is not a measured zero and consumes the approval',async()=>{
  const f=await fixture([{type:'complete',answer:JSON.stringify({answer:'Synthetic.',claims:[]})}]);const p=await f.send();
- expect(f.runtime.accounting('r1')).toMatchObject({usage:{amount:null,budgetCharge:40000}});
+ expect(f.runtime.accounting('r1')).toMatchObject({usage:{amount:null}});
  await expect(f.runtime.start({...await f.input('r2'),reviewId:p.review!.id})).rejects.toThrow('Review');expect(f.calls).toHaveLength(1);
 });
 it('Claude request stays byte-identical and old threads keep working without registry routing',async()=>{
@@ -98,9 +98,9 @@ it('replays only capped redacted accepted app-store answers, never a CLI session
  expect(history).not.toContain('synthetic-private-token');expect(history).not.toContain('HUMAN_OWNED_DO_NOT_SEND');expect(history).not.toContain('sessionId');
  expect(preview.packet.data.turns[0].assistant.length).toBeLessThan(10000);expect(preview.packet.clippedMessages).toBeGreaterThan(0);
 });
-it('keeps an after-turn overrun and requires fresh approval for another reply',async()=>{
+it('records high usage, preserves the reply, and consumes the review once',async()=>{
  const f=await fixture([{type:'complete',answer:JSON.stringify({answer:'Synthetic.',claims:[]})},{type:'usage',usage:{unit:'tokens',amount:50000,afterTurn:true}}]);
- const p=await f.send();expect(f.runtime.accounting('r1')).toMatchObject({usage:{amount:50000,overCap:true}});
+ const p=await f.send();expect(f.runtime.accounting('r1')).toMatchObject({usage:{amount:50000}});
  expect((await f.threads.read('fixture.md')).document.items[0].thread!.followups[0].generation.status).toBe('complete');
  await expect(f.runtime.start({...await f.input('r2'),reviewId:p.review!.id})).rejects.toThrow('Review');expect(f.calls).toHaveLength(1);
 });

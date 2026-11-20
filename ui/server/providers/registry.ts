@@ -13,7 +13,7 @@ import {modelSelection} from '../../shared/model-settings.ts';
 import {applyCatalogAvailability,effectiveCatalogSelection,type ModelCatalog} from '../../shared/models.ts';
 import type {ModelEffort} from '../../shared/setup.ts';
 import {versionCheck,versionParts,type CliNotice} from './cli-compatibility.ts';
-export type InvokedBridgeFactory=(options:Pick<Parameters<typeof createInvokedCodexBridge>[0],'cap'|'onTurn'|'beforeTurn'|'selection'>)=>Provider;
+export type InvokedBridgeFactory=(options:Pick<Parameters<typeof createInvokedCodexBridge>[0],'deadlineMs'|'onTurn'|'beforeTurn'|'selection'>)=>Provider;
 
 export interface Detection {available:boolean;reason:string|null;version?:string;notices?:CliNotice[];codexImageFlag?:boolean}
 export interface ProviderDescriptor {
