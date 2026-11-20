@@ -1,4 +1,5 @@
-import {useEffect,useRef,useState} from 'react';
+import {NotebookScope} from './send-review.ts';
+import {useContext,useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {IMAGE_SEND_MAX_BYTES,IMAGE_SEND_MAX_COUNT,IMAGE_WARNING,type ImageAvailability,type SentImage,type StagedImage} from '../../shared/image-attachments.ts';
 import {chatImageAvailability,removeChatImage,stageChatImage,type ImageSurface} from '../api.ts';
 import {imageAsPng} from './image-source.ts';
@@ -87,10 +88,28 @@ export function useChatImages(settings:unknown,showNotice:(text:string)=>void,su
  return {images,support,loading,add,remove,clear,info,dismissInfo:()=>setDismissed(support.reason)};
 }
 
+const warningEvent='aitiarch:image-warning-dismissed';
+const dismissedWarnings=new Set<string>();
+function subscribeWarning(callback:()=>void){
+ window.addEventListener(warningEvent,callback);
+ return ()=>window.removeEventListener(warningEvent,callback);
+}
+
 export function ComposerImages({draft,disabled}:{draft:ReturnType<typeof useChatImages>;disabled:boolean}){
+ const notebook=useContext(NotebookScope), warningKey=`aitiarch.image-warning:${notebook}`;
+ const dismissed=useSyncExternalStore(subscribeWarning,()=>{
+  if(dismissedWarnings.has(warningKey))return true;
+  try{return localStorage.getItem(warningKey)==='1';}catch{return false;}
+ },()=>false);
+ const dismissWarning=()=>{
+  dismissedWarnings.add(warningKey);
+  try{localStorage.setItem(warningKey,'1');}catch{/* remember only in this tab */}
+  window.dispatchEvent(new Event(warningEvent));
+ };
  if(!draft.images.length&&!draft.loading)return null;
  return <div className="composer-images">
   <ImageThumbnails images={draft.images} loading={draft.loading} onRemove={disabled?undefined:draft.remove}/>
+  {draft.images.length>0&&!dismissed&&<div className="chat-image-info small muted"><span>{IMAGE_WARNING}</span><button type="button" aria-label="Dismiss image privacy notice" onClick={dismissWarning}>?</button></div>}
   {draft.info&&<div className="chat-image-info small muted" role="status">
    <span>{draft.info}</span>
    <button type="button" aria-label="Dismiss image delivery notice" onClick={draft.dismissInfo}>×</button>
@@ -139,16 +158,14 @@ export function SentImages({images}:{images:readonly SentImage[]}){
  </>;
 }
 
-export function ImageConfirmation({images,checked,onChange,showPreviews=true}:{images:readonly ImagePreview[];checked:boolean;onChange:(checked:boolean)=>void;showPreviews?:boolean}){
+export function ReviewedImages({images}:{images:readonly ImagePreview[]}){
  return <fieldset className="chat-image-confirm">
   <legend>Images for this send</legend>
-  {showPreviews&&<ImageThumbnails images={images}/>}
-  <p>{IMAGE_WARNING}</p>
+  <ImageThumbnails images={images}/>
   <p className="small muted">Image token cost is unknown before sending.</p>
-  <label><input type="checkbox" checked={checked} onChange={event=>onChange(event.target.checked)}/> Confirm sending these images</label>
  </fieldset>;
 }
 
 export function ImageInterpretationNotice({shown}:{shown?:true}){
- return shown?<p className="chat-warn" role="note">interpretation of your image, not verified</p>:null;
+ return shown?<span className="image-origin-chip" role="note" title="Interpretation of your image, not verified">from your image</span>:null;
 }

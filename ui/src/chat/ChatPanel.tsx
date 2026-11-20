@@ -1,3 +1,4 @@
+import {needsSendReview,reviewBeforeSend,sendSummary} from './send-review.ts';
 import {CodexSkillsReview} from '../skills/CodexSkillsReview.tsx';
 import {profileForRole} from '../../shared/reply-render-profile.ts';
 import type {CouncilViewRun as CouncilRun} from './council-model.ts';
@@ -13,7 +14,7 @@ import {investigateLine} from './investigate-usage.ts';
 import {whyRule,whyText} from '../../shared/chat-why.ts';
 import {nodeById} from '../../shared/pipeline-nodes.ts';
 import {CHAT_MESSAGES,type BudgetDetail,type ChatErrorCode,type ChatEvent,type ChatMessage,type ChatReview,type ChatUsage} from '../../shared/chat.ts';
-import {clipboardImages,ComposerImages,ImageConfirmation,ImageInterpretationNotice,SentImages,useChatImages,type ImagePreview} from './ImageAttachments.tsx';
+import {clipboardImages,ComposerImages,ReviewedImages,ImageInterpretationNotice,SentImages,useChatImages,type ImagePreview} from './ImageAttachments.tsx';
 import {SESSION_NOTICES} from '../../shared/ide-sessions.ts';
 import {SessionPicker} from './SessionPicker.tsx';
 import {sessionChoices,type PickedSession} from './session-picker-model.ts';
@@ -82,26 +83,29 @@ function OpenedRows({opened,running}:{opened:readonly {n:number;title:string;why
  </ol>;
 }
 
-export function ReviewCard({review,stopAsking,setStopAsking,onSend,onCancel,images=[]}:{review:ChatReview;stopAsking:boolean;setStopAsking:(v:boolean)=>void;onSend:(confirmedImages?:boolean,confirmedSkills?:boolean)=>void;onCancel:()=>void;images?:readonly ImagePreview[]}){
+export function ReviewCard({review,onSend,onCancel,images=[]}:{review:ChatReview;onSend:(confirmedImages?:boolean,confirmedSkills?:boolean)=>void;onCancel:()=>void;images?:readonly ImagePreview[]}){
  const send=useRef<HTMLButtonElement>(null);
- const card=useRef<HTMLElement>(null);
- const [confirmedImages,setConfirmedImages]=useState(false);
  const reviewedImages=review.images?.images.flatMap(image=>{
   const local=images.find(item=>item.id===image.id);
   return local?[{...image,src:local.src}]:[];
  })??[];
- const imagesReady=!review.images||(confirmedImages&&reviewedImages.length===review.images.images.length);
+ const imagesReady=!review.images||reviewedImages.length===review.images.images.length;
  const recipient=providerName(review.provider??review.normalPlan?.providers[0]??'claude');
- useEffect(()=>{
-  if(review.images)card.current?.querySelector<HTMLInputElement>('.chat-image-confirm input')?.focus();
-  else send.current?.focus();
- },[]);
- return <section ref={card} className="chat-review" aria-label="What will be sent">
+ useEffect(()=>{send.current?.focus();},[]);
+ return <section className="chat-review" aria-label="What will be sent">
   <h3>Review — nothing sent yet</h3>
   <p className="small muted">{recipient} · {selectionLabel(review.modelSettings)}</p>
   {review.continuityNotice&&<p role="note">{review.continuityNotice}</p>}
   {review.carriedHistory&&<ReviewedHistory text={review.carriedHistory}/>}
   <p className="chat-review-lead">{review.demo?'Demo mode: no model is called':`Nothing has been sent to ${recipient} yet.`} Review the context and instructions below before sending.</p>
+  <ChatReviewDetails review={review} images={reviewedImages}/>
+  <div className="chat-review-actions"><button ref={send} type="button" className="chat-review-send" disabled={!imagesReady} onClick={()=>onSend(!!review.images,!!review.codexSkills?.length)}>{review.demo?'Send (demo, no model)':`Send to ${recipient}${review.codexSkills?.length?' with reviewed skills':''}`}</button><button type="button" className="ghost" onClick={onCancel}>Cancel</button></div>
+ </section>;
+}
+
+function ChatReviewDetails({review,images=[]}:{review:ChatReview;images?:readonly ImagePreview[]}){
+ const recipient=providerName(review.provider??review.normalPlan?.providers[0]??'claude');
+ return <>
   <dl>
    <dt>Your question</dt><dd>{review.question}</dd>
    {review.selection&&<><dt>Selection{review.editor?.lines?` · ${linesText(review.editor.lines.from,review.editor.lines.to)}`:''}</dt><dd className="chat-review-quote">{previewText(review.selection,300)}</dd></>}
@@ -117,13 +121,12 @@ export function ReviewCard({review,stopAsking,setStopAsking,onSend,onCancel,imag
   </dl>
   <SkillsReviewList review={review.skills}/>
   <CodexSkillsReview skills={review.codexSkills}/>
-  {review.images&&<ImageConfirmation images={reviewedImages} checked={confirmedImages} onChange={setConfirmedImages}/>}
+  {review.images&&<ReviewedImages images={images}/>}
   <details className="chat-review-source"><summary>Instructions {recipient} gets</summary><pre>{review.instruction}</pre></details>
   <p className="chat-review-total">About {formatCount(review.estimatedTokens)} {review.images?'text tokens':'tokens in all'}</p>
   {review.budget&&<p className="chat-review-budget">Budget: {formatCount(review.budget.spent)} used + about {formatCount(review.budget.next)} for this message of {formatCount(review.budget.budget)}{review.budget.spent+review.budget.next>review.budget.budget?'. This will not fit; the send will be refused.':'.'}</p>}
-  {review.ephemeral?<><p>{SESSION_NOTICES.privacy}</p><details><summary>Recent messages included</summary>{review.history.map(t=><div key={t.id}><pre>{t.user}</pre><pre>{t.assistant}</pre></div>)}</details></>:!review.images&&!review.codexSkills?.length&&<label className="chat-review-ask"><input type="checkbox" checked={stopAsking} onChange={e=>setStopAsking(e.target.checked)}/> Don’t ask again this session</label>}
-  <div className="chat-review-actions"><button ref={send} type="button" className="chat-review-send" disabled={!imagesReady} onClick={()=>onSend(review.images?confirmedImages:undefined,!!review.codexSkills?.length)}>{review.demo?'Send (demo, no model)':`Send to ${recipient}${review.codexSkills?.length?' with reviewed skills':''}`}</button><button type="button" className="ghost" onClick={onCancel}>Cancel</button></div>
- </section>;
+  {review.ephemeral&&<><p>{SESSION_NOTICES.privacy}</p><details><summary>Recent messages included</summary>{review.history.map(t=><div key={t.id}><pre>{t.user}</pre><pre>{t.assistant}</pre></div>)}</details></>}
+ </>;
 }
 
 /**
@@ -151,11 +154,15 @@ interface PendingPlan {plan:ConversationPlan;id:string;question:string;route:Rou
 type AtItem={kind:'repo';label:string;ready:boolean}|{kind:'note';path:string}|{kind:'file';path:string};
 const atItemKey=(i:AtItem)=>i.kind==='repo'?'repo':i.kind+':'+i.path;
 
+function blockSend(review:ChatReview){
+ return needsSendReview(reviewBeforeSend(),Boolean(review.ephemeral||review.codexSkills?.length));
+}
+
 function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,extraNotes=[],onClearExtraNotes,onShowQuote=()=>false,onCiteClaim=()=>false,onShowOnPipeline,conversation,onConversation,setupView,onSetupChange}:BodyProps){
  const otherNotes=extraNotes.filter(p=>p!==openPath);
  const setConversation=(id:string,session?:HarnessSession)=>onConversation(id,session?.note??path??'');
  const [chips,setChips]=useState<ContextChip[]>(()=>DEFAULT_CONTEXT.map(c=>({...c}))),[turns,setTurns]=useState<Turn[]>([]),[draft,setDraft]=useState('');
- const [pending,setPending]=useState<ChatReview|null>(null),[stopAsking,setStopAsking]=useState(false),[busy,setBusy]=useState(false),[peek,setPeek]=useState<ContextChip['id']|null>(null);
+ const [pending,setPending]=useState<ChatReview|null>(null),[busy,setBusy]=useState(false),[peek,setPeek]=useState<ContextChip['id']|null>(null);
  const [councilRuns,setCouncilRuns]=useState<CouncilRun[]>([]);
  const [councilProviders,setCouncilProviders]=useState<string[]>([]);
  const persona=useNodeSettings('chat');
@@ -253,17 +260,20 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
   setTurns(t=>t.map(x=>x.id===id?{...x,status:'streaming' as const,sentAt:Date.now()}:x));setNow(Date.now());
   if(question&&conversation&&current&&current.id===conversation&&isPlaceholder(current)){const c=current;setCurrent({...c,label:autoName(question)});void api.harnessSessionCall('rename',{id:c.id,label:autoName(question)}).then(s=>{setCurrent(s);setListRefresh(n=>n+1);}).catch(()=>{});}
  };
- const send=async(review:ChatReview,dontAskAgain:boolean,confirmImages?:boolean,confirmSkills?:boolean)=>{
+ const send=async(review:ChatReview,fromReview:boolean,confirmImages?:boolean,confirmSkills?:boolean)=>{
   const imageIds=imageDraft.images.map(image=>image.id);
-  if(review.images&&(!confirmImages||review.images.images.length!==imageIds.length||review.images.images.some((image,index)=>image.id!==imageIds[index]))){
-   setNotice('The attached images changed. Review again before sending.');return;
+  const reviewedImages=review.images?.images??[];
+  if((reviewedImages.length&&fromReview&&!confirmImages)||reviewedImages.length!==imageIds.length||reviewedImages.some((image,index)=>image.id!==imageIds[index])){
+   setNotice('The attached images changed. Review again before sending.');
+   setPending(review);setBusy(false);return;
   }
   setPending(null);setBusy(true);sentAt.current=Date.now();const id=review.requestId,controller=new AbortController();abort.current=controller;
   setSwitched(null);setChips(list=>list.map(c=>c.id==='selection'&&!c.on?{...c,on:true}:c)); // removing the selection or the notice holds for one message
+  if(!fromReview)setTurns(turns=>turns.map(turn=>turn.id===id?{...turn,sendReview:review}:turn));
   startStreaming(id,review.images?undefined:review.question);
   let finished=false;
   try{
-   await streamChat({reviewId:review.reviewId,confirmed:true,dontAskAgain,...(confirmSkills?{confirmSkills:true}:{}),...(review.images?{confirmImages:true,imageIds}:{})},event=>{
+   await streamChat({reviewId:review.reviewId,confirmed:true,dontAskAgain:false,...(confirmSkills?{confirmSkills:true}:{}),...(review.images?{confirmImages:true,imageIds}:{})},event=>{
     if(!alive.current)return;
     if(event.type==='start'&&review.images)imageDraft.clear();
     if(event.type==='complete'||event.type==='error')finished=true;
@@ -328,7 +338,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
   catch(e){if(e instanceof ApiError&&e.detail?.plan){setPlanCard({...p,plan:e.detail.plan,notice:refusalText(e.code)});setAttach(a=>markRefused(a,e.detail.plan.files));}else setPlanCard({...p,notice:e instanceof ApiError?refusalText(e.code):'The plan could not be approved.'});setBusy(false);return;}
   setPlanCard(null);setCapUsd(p.plan.budgetUsd);
   if(p.route==='investigate'){await runConversation(p.id,p.question,p.attachments);return;}
-  if(p.review){if(p.review.requiresConfirmation){setPending(p.review);setBusy(false);return;}await send(p.review,false);return;}
+  if(p.review){if(blockSend(p.review)){setPending(p.review);setBusy(false);return;}await send(p.review,false);return;}
   setBusy(false);
  };
  /** Codex or Kiro: the server grants exactly the plan it computed for this conversation and provider (or says it changed), then the turn goes. */
@@ -337,7 +347,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
   try{await api.councilApprove(c.review.normalPlan);}
   catch(e){setNativeCard({...c,notice:e instanceof ApiError&&e.code==='plan_changed'?'The plan changed. Cancel, then ask again to review it.':'The plan could not be approved. Nothing was sent.'});setBusy(false);return;}
   setNativeCard(null);
-  if(c.review.requiresConfirmation){setPending(c.review);setBusy(false);return;}
+  if(blockSend(c.review)){setPending(c.review);setBusy(false);return;}
   await send(c.review,false);
  };
  const cancelNative=()=>{const c=nativeCard;if(!c)return;setNativeCard(null);setTurns(t=>t.filter(x=>x.id!==c.id));questions.delete(c.id);setDraft(c.question);setBusy(false);input.current?.focus();};
@@ -394,7 +404,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
    const review=await api.chatCall<ChatReview>('review',{id,path,question,context:[...context,...fromMap,...sessionChoices(pickedSessions)],...(selection?{selection}:{}),...(conv?{session:conv}:{}),...(info?{editor:info}:{}),...(imageIds.length?{imageIds}:{})});
    if(review.normalPlan&&review.needsPlan){setNativeCard({id,question,review,...(turns.some(x=>x.message?.overCap)?{notice:APPROVAL_NOTICE}:{})});setBusy(false);return;} // Codex or Kiro: its own approval card, never Claude's
    if(needsCard({route,review})){await showPlan({id,question,route,attachments:{...a,files:[],repo:false},review});return;}
-   if(review.requiresConfirmation){setPending(review);setBusy(false);return;}
+   if(blockSend(review)){setPending(review);setBusy(false);return;}
    await send(review,false);
   }catch(e){setTurns(t=>t.filter(x=>x.id!==id));questions.delete(id);if(again===undefined)setDraft(question);setNotice(e instanceof ApiError?e.message:'This message could not be prepared. Nothing was sent.');setBusy(false);}
  };
@@ -473,14 +483,15 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
   </div>
   <div className="chat-log" role="log" aria-label="Conversation" ref={log} onScroll={stickLog.onScroll}>
    {turns.length===0&&!councilRuns.length&&!pending
-    ?<div className="chat-empty"><p>Ask about this note. Type @ to add another note, a repo file or the repo. Nothing is sent until you have seen exactly what goes.</p>
+    ?<div className="chat-empty"><p>Ask about this note. Type @ to add another note, a repo file or the repo. Use AI settings to review every send.</p>
       <ul>{SUGGESTED_PROMPTS.map(p=><li key={p}><button type="button" className="chat-suggestion" onClick={()=>{setDraft(p);input.current?.focus();}}>{p}</button></li>)}</ul></div>
     :([...turns.map(t=>({...t,council:null as CouncilRun|null})),...councilRuns.map(run=>({id:run.id,question:run.question,text:'',status:'complete' as const,at:run.startedAt,council:run} as Turn&{council:CouncilRun|null}))].sort((a,b)=>(Date.parse(a.at??'')||a.sentAt||0)-(Date.parse(b.at??'')||b.sentAt||0))).map(t=>t.council?<CouncilResults key={t.id} run={t.council} adding={adding} onAdd={(runId,provider)=>void addCouncil(runId,provider)}/>:<div key={t.id} className="chat-turn" data-status={t.status} data-profile={t.profile}>
      <div className="chat-message chat-you" data-from="you"><span className="chat-who">You</span>{t.question?<p>{t.question}</p>:<p className="chat-gone">Question unavailable after reload.</p>}</div>
      {t.status==='review'&&planCard&&planCard.id===t.id&&<>{planCard.notice&&<p className="chat-notice chat-plan-notice" role="alert">{planCard.notice}</p>}
       <PlanCard plan={planCard.plan} resume={planCard.resume} busy={busy} onApprove={()=>void approvePlan()} onReplan={b=>void replanCard(b)} onCancel={cancelPlan}/></>}
      {t.status==='review'&&nativeCard&&nativeCard.id===t.id&&nativeCard.review.normalPlan&&<NativePlanCard plan={nativeCard.review.normalPlan} safetyLabel={safety[nativeCard.review.normalPlan.providers[0]]??''} notice={nativeCard.notice} busy={busy} onApprove={()=>void approveNative()} onCancel={cancelNative}/>}
-     {t.status==='review'&&pending&&pending.requestId===t.id&&<ReviewCard key={pending.reviewId} review={pending} images={imageDraft.images} stopAsking={stopAsking} setStopAsking={setStopAsking} onSend={(confirmedImages,confirmedSkills)=>void send(pending,stopAsking,confirmedImages,confirmedSkills)} onCancel={()=>{imageDraft.clear();cancelReview();}}/>}
+     {t.status==='review'&&pending&&pending.requestId===t.id&&<ReviewCard key={pending.reviewId} review={pending} images={imageDraft.images} onSend={(confirmedImages,confirmedSkills)=>void send(pending,true,confirmedImages,confirmedSkills)} onCancel={()=>{imageDraft.clear();cancelReview();}}/>}
+     {t.sendReview&&t.status!=='review'&&<details className="send-details"><summary>{t.status==='streaming'?sendSummary(t.sendReview.sources.map(source=>source.label).join(', ')||'Question only',t.sendReview.images?.images.length??0):'Send details'}</summary><ChatReviewDetails review={t.sendReview}/></details>}
      {t.inv?<>
       <InvestigateTurnView turn={t.inv} onOpen={(p,l)=>void openExcerpt(p,l)} onRestore={()=>void restore()} restoring={restoring} onContinue={()=>void continueTurn(t)}/>
       {t.status==='streaming'&&!t.inv.text&&!t.inv.trail.length&&!t.inv.thinking&&<p className="chat-wait" role="status" data-wait>{waitText(now-(t.sentAt??now))}</p>}

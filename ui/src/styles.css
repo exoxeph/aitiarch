@@ -928,6 +928,7 @@ input.chat-ctl { background: var(--paper); cursor: text; }
 .chat-image-dialog::backdrop { background: rgb(0 0 0 / 72%); }
 .chat-image-dialog img { display: block; max-width: 100%; max-height: calc(100dvh - 88px); object-fit: contain; }
 .chat-image-dialog button { position: absolute; top: 4px; right: 6px; min-width: 26px; min-height: 26px; cursor: pointer; }
+.image-origin-chip{display:inline-block;padding:2px 7px;border:1px solid var(--control-border);border-radius:999px;font-size:var(--text-meta)}
 .chat-image-confirm { min-inline-size: 0; margin: 10px 0; border: 1px solid var(--accent-soft); border-radius: var(--radius-card); }
 .chat-image-confirm p { margin: 6px 0; }
 /* A blob can be moved: a quiet grip appears on hover or focus, and a blob being carried lifts above the rest. */

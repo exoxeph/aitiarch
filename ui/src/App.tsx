@@ -54,6 +54,8 @@ import {previewTakeawayInsertion} from '../shared/takeaway-insertion.ts';
 import {SLASH_ITEMS,slashInsert} from './editor/slash.ts';
 import {invokeSelection} from './editor/toolbar.ts';
 
+import {NotebookScope} from "./chat/send-review.ts";
+
 type Boot = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; rootName: string; rootPath: string; gitRepo: boolean };
 
 export default function App() {
@@ -595,7 +597,7 @@ export default function App() {
     <button type="button" className="menu-row" onClick={tour.replay}>Replay tour</button>
   </div>;
   return (
-    <div className="app">
+    <NotebookScope.Provider value={boot.rootPath}><div className="app">
       <header className="topbar">
         <button ref={burgerRef} className="ghost tree-toggle" aria-label="Notes menu" aria-controls="note-tree" aria-expanded={menu.open} title="Notes menu" onClick={e=>menu.toggle(e.detail===0)}>☰</button>
         <Tabs tabs={tabs} active={active} status={status} onSelect={setActive} onClose={(p) => void closeTab(p)} />
@@ -728,6 +730,6 @@ export default function App() {
           }}
         />
       )}
-    </div>
+    </div></NotebookScope.Provider>
   );
 }

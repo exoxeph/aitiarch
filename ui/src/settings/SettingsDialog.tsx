@@ -10,8 +10,10 @@ import {SetupPreferences} from '../setup/SetupPreferences.tsx';
 import {SetupPane} from './SetupPane.tsx';
 import type {SetupView} from '../../shared/setup.ts';
 
-type Tab='usage'|'setup'|'skills'|'pipeline'|'preferences';
-const TABS:{id:Tab;label:string}[]=[{id:'usage',label:'Usage'},{id:'setup',label:'Setup'},{id:'skills',label:'Skills'},{id:'pipeline',label:'Pipeline'}];
+import {reviewBeforeSend,saveReviewBeforeSend} from '../chat/send-review.ts';
+
+type Tab='usage'|'setup'|'skills'|'pipeline'|'preferences'|'sending';
+const TABS:{id:Tab;label:string}[]=[{id:'usage',label:'Usage'},{id:'setup',label:'Setup'},{id:'skills',label:'Skills'},{id:'pipeline',label:'Pipeline'},{id:'sending',label:'Sending'}];
 
 function MeterBar({meter,label}:{meter:Meter;label:string}){
  return <div className="meter-row"><div className="meter" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={meter.percent} data-tone={meter.tone}><i style={{transform:`scaleX(${meter.percent/100})`}}/></div><span className="meter-label">{meter.label}</span></div>;
@@ -38,6 +40,7 @@ export function SettingsDialog({onClose,onOpenStudio,onOpenSetup,setupError,pref
  onClose:()=>void;onOpenStudio?:()=>void;onOpenSetup?:()=>void;setupError?:string|null;
  preferences?:SetupView|null;onPreferences?:(view:SetupView)=>void;
 }){
+ const [reviewSends,setReviewSends]=useState(reviewBeforeSend);
  const [tab,setTab]=useState<Tab>('usage');
  const tabs=preferences&&onPreferences?[...TABS,{id:'preferences' as const,label:'Text size'}]:TABS;
  const dialog=useRef<HTMLElement>(null);
@@ -72,6 +75,7 @@ export function SettingsDialog({onClose,onOpenStudio,onOpenSetup,setupError,pref
     <div className="settings-pane" role="tabpanel" id={`settings-pane-${tab}`} aria-labelledby={`settings-tab-${tab}`}>
      {tab==='setup'?<SetupPane view={preferences} onChange={onPreferences} onReplay={onOpenSetup} error={setupError}/>:
       tab==='preferences'&&preferences&&onPreferences?<SetupPreferences view={preferences} onChange={onPreferences}/>:
+      tab==='sending'?<label><input type="checkbox" checked={reviewSends} onChange={event=>{const enabled=event.target.checked;saveReviewBeforeSend(enabled);setReviewSends(enabled);}}/> Review before every send</label>:
       tab==='skills'?<SkillsPane/>:tab==='pipeline'?<PipelinePane onOpenStudio={onOpenStudio}/>:<UsagePane/>}
     </div>
    </div>

@@ -31,7 +31,7 @@ function render(tab:string,preferences:SetupView|null=data){
 
 it('places Setup after Usage and keeps Usage free of setup controls',()=>{
  const html=render('usage');
- expect([...html.matchAll(/role="tab"[^>]*>([^<]+)/g)].map(m=>m[1])).toEqual(['Usage','Setup','Skills','Pipeline','Text size']);
+ expect([...html.matchAll(/role="tab"[^>]*>([^<]+)/g)].map(m=>m[1])).toEqual(['Usage','Setup','Skills','Pipeline','Sending','Text size']);
  expect(html).toContain('Chat tokens, live');
  expect(html).not.toMatch(/Open setup|Run first-time setup again|Tools found/);
 });

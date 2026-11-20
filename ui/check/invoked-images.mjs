@@ -89,14 +89,8 @@ try{
  const cancel=()=>review.getByRole('button',{name:'Cancel preview'}).click();
  async function startDraft(label){
   await selectQuote();
-  const holdReview=label==='Think on this'?Promise.withResolvers():null;
-  if(holdReview)await page.route('**/api/assistance/preview',async route=>{
-   await holdReview.promise;
-   await route.continue();
-  },{times:1});
   const imageSupport=page.waitForResponse(response=>response.url().endsWith('/api/chat/image-availability?surface=invoked'));
-  try{
-   await page.getByRole('button',{name:label,exact:true}).click();
+  await page.getByRole('button',{name:label,exact:true}).click();
    assert((await (await imageSupport).json()).available);
    await review.evaluate((target,bytes)=>{
     const dataTransfer=new DataTransfer();
@@ -104,7 +98,6 @@ try{
     target.dispatchEvent(new DragEvent('drop',{dataTransfer,bubbles:true,cancelable:true}));
    },Array.from(png));
    await review.getByRole('img',{name:'Attached image 1'}).waitFor();
-  }finally{holdReview?.resolve();}
  }
  for(const width of [640,1440]){
   await page.setViewportSize({width,height:900});
@@ -130,17 +123,13 @@ try{
   panel.dispatchEvent(new DragEvent('drop',{dataTransfer,bubbles:true,cancelable:true}));
  },png.toString('base64'));
  await review.getByRole('img',{name:'Attached image 1'}).waitFor();
- await review.getByRole('button',{name:'Review request'}).click();
- const consent=review.getByRole('checkbox',{name:'Confirm sending these images'}),send=review.getByRole('button',{name:'Send to Claude',exact:true});
- await consent.waitFor();
- assert(await send.isDisabled());
  assert.equal(calls.length,0);
  await review.getByText('images are sent as-is; secret exclusion cannot inspect them',{exact:true}).waitFor();
+ assert.equal(await review.getByRole('checkbox',{name:'Confirm sending these images'}).count(),0);
  await page.screenshot({path:path.join(output,'think-image-review.png')});
- await consent.check();
- await send.click();
+ await review.getByRole('button',{name:'Send',exact:true}).click();
  await page.getByText('Synthetic interpretation 1.',{exact:true}).first().waitFor();
- await page.getByText('interpretation of your image, not verified',{exact:true}).first().waitFor();
+ await page.getByText('from your image',{exact:true}).first().waitFor();
  const openThread=async()=>{
   const imageSupport=page.waitForResponse(response=>response.url().endsWith('/api/chat/image-availability?surface=thread'));
   await page.evaluate(async()=>{
@@ -179,13 +168,14 @@ try{
  await openThread();
  await pasteThreadImage();
  await checkPreview(thread,'thread',1440,composer);
- await page.getByRole('button',{name:'Review reply'}).click();
+ await page.evaluate(()=>localStorage.setItem('aitiarch.review-before-send','1'));
+ await page.getByRole('button',{name:'Send reply',exact:true}).click();
  const threadReview=page.getByRole('region',{name:'Review thread request'}),threadSend=threadReview.getByRole('button',{name:'Send reply'});
  await threadSend.waitFor();
- assert(await threadSend.isDisabled());
+ assert(await threadSend.isEnabled());
+ assert.equal(await threadReview.getByRole('checkbox',{name:'Confirm sending these images'}).count(),0);
  assert.equal(calls.length,1);
  await page.screenshot({path:path.join(output,'thread-image-review.png')});
- await threadReview.getByRole('checkbox',{name:'Confirm sending these images'}).check();
  await threadSend.click();
  await page.getByText('Synthetic interpretation 2.',{exact:true}).first().waitFor();
  assert.equal(calls.length,2);

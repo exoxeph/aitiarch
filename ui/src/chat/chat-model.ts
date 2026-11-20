@@ -1,7 +1,7 @@
 // Pure chat state for the panel: turns, streamed events, context chips and the one-line usage summary. No DOM and no network here.
 import {failureText,type FailureReason} from '../../shared/chat-failure.ts';
 import {cleanDetail} from '../../shared/chat-why.ts';
-import {CHAT_MESSAGES,budgetText,cancelText,formatTokens,textTokens,type AbortCause,type BudgetDetail,type ChatClaim,type ChatErrorCode,type ChatEvent,type ChatMessage,type ChatUsage,type CitationIssue,type ClaimSourceKind,type ContextChoice} from '../../shared/chat.ts';
+import {CHAT_MESSAGES,budgetText,cancelText,formatTokens,textTokens,type AbortCause,type BudgetDetail,type ChatClaim,type ChatErrorCode,type ChatEvent,type ChatMessage,type ChatReview,type ChatUsage,type CitationIssue,type ClaimSourceKind,type ContextChoice} from '../../shared/chat.ts';
 import {contractText} from '../../shared/persona-contract.ts';
 import {isFenceCode,type FenceCode} from '../../shared/diagram-fence.ts';
 import {stoppedText} from './diagram-words.ts';
@@ -9,7 +9,7 @@ import type {ContextChip} from './chat-stub.ts';
 
 export type TurnStatus='review'|'streaming'|'complete'|'error';
 /** One question and its answer. `text` is provisional while streaming and the accepted message body once complete. */
-export interface Turn {id:string;question:string|null;status:TurnStatus;text:string;message?:ChatMessage;
+export interface Turn {id:string;question:string|null;status:TurnStatus;text:string;message?:ChatMessage;sendReview?:ChatReview;
  /** What the turn may do, as its start event said (a conversation turn). 'investigate' turns are shown as a trail: inv holds that state, and the chat fields stay empty. */
  profile?:import('../../shared/profile.ts').Profile;inv?:import('./investigate-model.ts').LiveTurn;
  /** When the turn was sent (ms), for the wait line; and the stored time of a loaded one, for ordering the merged history. */

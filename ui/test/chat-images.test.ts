@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {finishReply,type ReplySources} from '../server/chat/reply.ts';
 import {hash} from '../server/chat/context.ts';
-import {ImageConfirmation,ImageInterpretationNotice,ImageThumbnails,SentImages,clipboardImages,imageSupportText} from '../src/chat/ImageAttachments.tsx';
+import {ReviewedImages,ImageInterpretationNotice,ImageThumbnails,SentImages,clipboardImages,imageSupportText} from '../src/chat/ImageAttachments.tsx';
 import {inspectImageSource} from '../src/chat/image-source.ts';
 import {ChatRuntime} from '../server/chat/runtime.ts';
 import {ChatStore} from '../server/chat/store.ts';
@@ -268,14 +268,13 @@ it('leaves ordinary text paste alone and only captures file-backed images',()=>{
  expect(clipboardImages({files:[pngFile]} as unknown as DataTransfer)).toEqual([pngFile]);
 });
 
-it('renders an unchecked per-send confirmation and the exact warning for reviewed thumbnails',()=>{
- const html=renderToStaticMarkup(createElement(ImageConfirmation,{
-  checked:false,onChange:()=>{},images:[{id,width:1,height:1,byteLength:png.length,mime:'image/png',src:'blob:test'}],
+it('renders reviewed thumbnails without a separate consent checkbox',()=>{
+ const html=renderToStaticMarkup(createElement(ReviewedImages,{
+  images:[{id,width:1,height:1,byteLength:png.length,mime:'image/png',src:'blob:test'}],
  }));
- expect(html).toContain('images are sent as-is; secret exclusion cannot inspect them');
- expect(html).toContain('Confirm sending these images');
+ expect(html).not.toContain('type="checkbox"');
  expect(html).toContain('src="blob:test"');
- expect(html).not.toContain('checked=""');
+ expect(html).toContain('Images for this send');
 });
 
 it('requires fresh image consent at the HTTP boundary even after enabling text bypass',async()=>{
@@ -382,7 +381,7 @@ it('binds an image reference to the confirmed current send and renders only an u
  expect(result.claims.map(c=>c.status)).toEqual(['found','visual']);
  expect(JSON.stringify(result)).not.toContain(sha256);
  expect(JSON.stringify(result)).not.toContain(id);
- expect(renderToStaticMarkup(createElement(ImageInterpretationNotice,{shown:result.imageInterpretation}))).toContain('interpretation of your image, not verified');
+ expect(renderToStaticMarkup(createElement(ImageInterpretationNotice,{shown:result.imageInterpretation}))).toContain('from your image');
  expect(renderToStaticMarkup(createElement(ImageInterpretationNotice,{}))).toBe('');
 });
 

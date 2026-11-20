@@ -63,10 +63,9 @@ try{
  const review=panel.getByRole('region',{name:'What will be sent'});
  const send=review.getByRole('button',{name:'Send to Claude',exact:true});
  const ask=async text=>{await composer.fill(text);await composer.press('Enter');};
- await ask('Enable text review bypass');
- await review.getByLabel(/ask again this session/i).check();
- await send.click();
+ await ask('Send without a review');
  await panel.getByText('Synthetic text reply.',{exact:true}).waitFor();
+ assert.equal(await review.count(),0);
 
  assert((await (await imageSupport).json()).available);
  assert.equal(await panel.getByRole('button',{name:'Attach images'}).count(),0);
@@ -140,24 +139,28 @@ try{
   assert(await thumbnail.evaluate(button=>button===document.activeElement),'Escape must return focus to the thumbnail.');
  }
 
- await ask('Review attached images');
- const confirm=review.getByRole('checkbox',{name:'Confirm sending these images'});
- await confirm.waitFor();
- await review.getByText('images are sent as-is; secret exclusion cannot inspect them',{exact:true}).waitFor();
- assert.equal(await confirm.isChecked(),false);
- assert.equal(await send.isEnabled(),false);
- assert.equal(imageCalls,0);
- await page.screenshot({path:path.join(output,'chat-image-review.png')});
- await confirm.check();
- await send.click();
+ const warning=panel.getByText('images are sent as-is; secret exclusion cannot inspect them',{exact:true});
+ await warning.waitFor();
+ await panel.getByRole('button',{name:'Dismiss image privacy notice'}).click();
+ assert.equal(await warning.count(),0);
+ await ask('Send attached images');
  try{
+  const summary=panel.getByText(/^Sending: .* ? 3 images$/);
+  await summary.waitFor();
+  await summary.click();
+  await summary.locator('..').getByText('Instructions Claude gets',{exact:true}).waitFor();
+  assert.equal(await review.count(),0);
   await panel.locator('.composer-images').waitFor({state:'detached'});
   assert.equal(imageCalls,1);
  }finally{imageReply.resolve();}
- await panel.getByText('interpretation of your image, not verified',{exact:true}).waitFor();
+ await panel.getByText('from your image',{exact:true}).waitFor();
  await page.waitForFunction(()=>[...document.querySelectorAll('#chat-panel img[src^="/api/chat/image-preview"]')]
   .filter(img=>img.complete&&img.naturalWidth>0).length===3);
- await ask('Send a text-only follow-up');
+ await page.evaluate(()=>localStorage.setItem('aitiarch.review-before-send','1'));
+ await ask('Send a text-only follow-up with review enabled');
+ await send.waitFor();
+ assert.equal(await panel.getByText('Synthetic text reply.',{exact:true}).count(),1);
+ await send.click();
  await panel.getByText('Synthetic text reply.',{exact:true}).nth(1).waitFor();
  assert.equal(imageCalls,1);
  assert(!(await readdir(path.join(root,'local'))).includes('images'));
