@@ -35,6 +35,7 @@ const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABB
 const metadata='SYNTHETIC_EXIF_MARKER';
 const result=(request,answer)=>({id:request.id,provider:'claude',model:null,answer,rawReply:true,claims:[],usage:null});
 let imageCalls=0,browser;
+const imageReply=Promise.withResolvers();
 const app=createApp({store,watcher,distDir:path.join(repo,'ui','dist'),
  council:{adapters:[adapter],routing:()=>registry.snapshot(config),index:await SessionIndex.open(path.join(config,'sessions'))},
  provider:{name:'claude',checkAvailability:async()=>({available:true}),invoke:async request=>result(request,'Synthetic text reply.\n<claims>{"none":"no_context_used"}</claims>')},
@@ -44,6 +45,7 @@ const app=createApp({store,watcher,distDir:path.join(repo,'ui','dist'),
   assert(approved.images.every(image=>image.bytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))));
   assert(approved.images.every(image=>!image.bytes.includes(Buffer.from(metadata))));
   assert.deepEqual(approved.images.map(({width,height})=>[width,height]),[[1,1],[3,2],[4,3]]);
+  await imageReply.promise;
   return result(request,'Synthetic image reply.\n<claims>{"none":"no_context_used"}</claims>');
  }},
 });
@@ -101,11 +103,19 @@ try{
   const encoded=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp'));
   return Array.from(new Uint8Array(await encoded.arrayBuffer()));
  });
- await composer.evaluate((input,bytes)=>{
+ const dropWebp=()=>composer.evaluate((input,bytes)=>{
   const data=new DataTransfer();
   data.items.add(new File([Uint8Array.from(bytes)],'drop.webp',{type:'image/webp'}));
   input.dispatchEvent(new DragEvent('drop',{dataTransfer:data,bubbles:true,cancelable:true}));
  },webp);
+ await dropWebp();
+ await panel.getByRole('img',{name:'Attached image 3'}).waitFor();
+ const remove=panel.getByRole('button',{name:'Remove image 3',exact:true});
+ const deleted=page.waitForResponse(response=>response.url().endsWith('/api/chat/image-remove'));
+ await remove.click();
+ assert((await deleted).ok());
+ await panel.getByRole('img',{name:'Attached image 3'}).waitFor({state:'detached'});
+ await dropWebp();
  await panel.getByRole('img',{name:'Attached image 3'}).waitFor();
  for(const original of [originalJpeg,webp]){
   const status=await page.evaluate(async data=>(await fetch('/api/chat/image-stage',{
@@ -130,28 +140,29 @@ try{
   assert(await thumbnail.evaluate(button=>button===document.activeElement),'Escape must return focus to the thumbnail.');
  }
 
- for(let turn=1;turn<=2;turn++){
-  await ask('Review retained images '+turn);
-  const confirm=review.getByRole('checkbox',{name:'Confirm sending these images'});
-  await confirm.waitFor();
-  await review.getByText('images are sent as-is; secret exclusion cannot inspect them',{exact:true}).waitFor();
-  assert.equal(await confirm.isChecked(),false);
-  assert.equal(await send.isEnabled(),false);
-  assert.equal(imageCalls,turn-1);
-  if(turn===1)await page.screenshot({path:path.join(output,'chat-image-review.png')});
-  await confirm.check();
-  await send.click();
-  await panel.getByText('interpretation of your image, not verified',{exact:true}).nth(turn-1).waitFor();
- }
- assert.equal(imageCalls,2);
- for(let index=3;index>=1;index--){
-  const remove=panel.getByRole('button',{name:'Remove image '+index,exact:true});
-  const deleted=page.waitForResponse(response=>response.url().endsWith('/api/chat/image-remove'));
-  await remove.click();
-  assert((await deleted).ok());
- }
+ await ask('Review attached images');
+ const confirm=review.getByRole('checkbox',{name:'Confirm sending these images'});
+ await confirm.waitFor();
+ await review.getByText('images are sent as-is; secret exclusion cannot inspect them',{exact:true}).waitFor();
+ assert.equal(await confirm.isChecked(),false);
+ assert.equal(await send.isEnabled(),false);
+ assert.equal(imageCalls,0);
+ await page.screenshot({path:path.join(output,'chat-image-review.png')});
+ await confirm.check();
+ await send.click();
+ try{
+  await panel.locator('.composer-images').waitFor({state:'detached'});
+  assert.equal(imageCalls,1);
+ }finally{imageReply.resolve();}
+ await panel.getByText('interpretation of your image, not verified',{exact:true}).waitFor();
+ await page.waitForFunction(()=>[...document.querySelectorAll('#chat-panel img[src^="/api/chat/image-preview"]')]
+  .filter(img=>img.complete&&img.naturalWidth>0).length===3);
+ await ask('Send a text-only follow-up');
+ await panel.getByText('Synthetic text reply.',{exact:true}).nth(1).waitFor();
+ assert.equal(imageCalls,1);
  assert(!(await readdir(path.join(root,'local'))).includes('images'));
- console.log('Chat images passed: paste, drop, two distinct confirmations, and composer removal.');
+ console.log('Chat images passed: paste, drop, consent, composer cleared on send, and text-only follow-up.');
 }finally{
+ imageReply.resolve();
  await browser?.close();watcher.stop();await app.close();
 }

@@ -265,6 +265,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
   try{
    await streamChat({reviewId:review.reviewId,confirmed:true,dontAskAgain,...(confirmSkills?{confirmSkills:true}:{}),...(review.images?{confirmImages:true,imageIds}:{})},event=>{
     if(!alive.current)return;
+    if(event.type==='start'&&review.images)imageDraft.clear();
     if(event.type==='complete'||event.type==='error')finished=true;
     setTurns(t=>applyEvent(t,event));
     if(event.type==='complete'){setUsage(event.usage);setPersistence(event.persistence);}
