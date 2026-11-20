@@ -99,6 +99,7 @@ export class ThreadRuntime {
    if(reviewed.provider.id!==selected?.provider.id)throw staleReview();
    provider=this.reviews.provider(reviewed,this.threads.ledger,{id:input.id,requestId:input.replyId,note:input.path},(usage,notice)=>this.usage.set(input.replyId,{usage,...(notice?{notice}:{})}));}
   if(this.jobs.has(input.replyId)||this.starting.has(input.replyId))throw new Error('Request id already used.');
+  if(manifest)this.images.markSent(manifest.images.map(image=>image.id));
   this.starting.add(input.replyId);let saved;
   try{saved=await this.threads.beginReply(input.path,input.id,input.inkVersion,{id:input.replyId,parentId:input.parentId,provider:providerName,action:'ask',purpose:input.purpose,...(names.length?{skills:names}:{})},input.confirmed);}catch(e){this.starting.delete(input.replyId);throw e;}
   const controller=new AbortController();let finish!:()=>void;

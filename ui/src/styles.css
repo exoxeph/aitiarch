@@ -916,8 +916,6 @@ input.chat-ctl { background: var(--paper); cursor: text; }
 .chat-review-source { margin-top: 4px; }
 .chat-review-source summary { cursor: pointer; font-size: var(--text-control); }
 .chat-review-est { color: var(--muted); }
-/* The file input is opened by the "Attach images" button. A generic input rule was un-hiding it inside Think and Ask drafts (39px of empty box), making the draft too tall for its place in the margin. */
-.chat-image-picker > input[type="file"][hidden] { display: none !important; }
 .composer-images { flex: 1 1 100%; min-width: 0; }
 .chat-image-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; padding: 0; list-style: none; }
 .chat-image-list li { position: relative; display: grid; align-items: center; font-size: var(--text-meta); color: var(--muted); }

@@ -99,8 +99,16 @@ it('recovers interrupted atomic writes before checking the shareable tree, hando
  const image=await images.stage(imageFixture);
  expect((await images.read(image.id)).bytes).toEqual(imageFixture);
  const imageCopy=await images.copyForTransport(imageFixture);
- const imageFiles=[`images/stage-${process.pid}-${image.id}.png`,'images/'+path.basename(imageCopy.file)];
- for(const imageFile of imageFiles)expect(await readFile(path.join(local,imageFile))).toEqual(imageFixture);
+ const stageFile=path.join(path.dirname(imageCopy.file),`stage-${process.pid}-${image.id}.png`);
+ const imagePaths=[stageFile,imageCopy.file];
+ for(const file of imagePaths)expect(await readFile(file)).toEqual(imageFixture);
+ const assertImagePrivate=(bytes:Buffer,label:string)=>{
+  assertNoImage(bytes,label);
+  for(const file of imagePaths){
+   expect(bytes.includes(Buffer.from(path.basename(file))),label+' contains a temporary image filename').toBe(false);
+   expect(bytes.includes(Buffer.from(path.dirname(file))),label+' contains an image temp directory').toBe(false);
+  }
+ };
  for(const temp of abandoned)await expect(readFile(temp),temp).rejects.toMatchObject({code:'ENOENT'});
  for(const target of [live,unknown,human,linked])expect(await readFile(target,'utf8')).toBe('Preserve these bytes.');
  const ownerlessLocks=['ui-state.json.lock','chat/'+note+'.chat.json.lock'];
@@ -120,7 +128,7 @@ it('recovers interrupted atomic writes before checking the shareable tree, hando
   const base='http://127.0.0.1:'+await app.listen(0);
   const cookie=(await fetch(base+'/api/session')).headers.get('set-cookie')!.split(';')[0];
   const get=(url:string)=>fetch(base+url,{headers:{cookie}});
-  for(const relative of [...Object.keys(expected),...imageFiles]){
+  for(const relative of Object.keys(expected)){
    const privatePath='local/'+relative;
    expect(git('check-ignore','--','.aitiarch/'+privatePath).toString()).toContain(privatePath);
    for(const url of ['/api/file?path='+encodeURIComponent(privatePath),'/'+privatePath]){
@@ -163,19 +171,23 @@ it('recovers interrupted atomic writes before checking the shareable tree, hando
   expect((await get(SKILL_DIAGRAM_URL(staged.asset))).status).toBe(404);
   const handoff=await get('/api/handoff');
   expect(handoff.status).toBe(200);
-  assertPublic(Buffer.from(await handoff.arrayBuffer()),'handoff preview');
+  const handoffBytes=Buffer.from(await handoff.arrayBuffer());
+  assertPublic(handoffBytes,'handoff preview');
+  assertImagePrivate(handoffBytes,'handoff preview');
   expect((await fetch(base+'/api/handoff/write',{method:'PUT',headers:{cookie,origin:base,'x-aitiarch':'1','content-type':'application/json'},body:'{}'})).status).toBe(200);
   const chat=await get('/api/chat?path='+encodeURIComponent(note));
   expect(chat.status).toBe(200);
-  assertNoImage(Buffer.from(await chat.arrayBuffer()),'authenticated chat history');
+  assertImagePrivate(Buffer.from(await chat.arrayBuffer()),'authenticated chat history');
   const imageRead=await get('/api/chat/image-stage?id='+image.id);
   expect(imageRead.status).toBe(404);
   assertPublic(Buffer.from(await imageRead.arrayBuffer()),'image stage read');
-  assertNoImage(await readFile(path.join(local,'ledger.json')),'ledger');
+  assertImagePrivate(await readFile(path.join(local,'ledger.json')),'ledger');
  }finally{watcher.stop();await app.close();}
  for(const entry of await readdir(root,{recursive:true,withFileTypes:true})){
-  if(!entry.isFile()||path.relative(root,entry.parentPath).split(path.sep)[0]==='local')continue;
-  assertPublic(await readFile(path.join(entry.parentPath,entry.name)),entry.name);
+  if(!entry.isFile())continue;
+  const bytes=await readFile(path.join(entry.parentPath,entry.name));
+  assertImagePrivate(bytes,entry.name);
+  if(path.relative(root,entry.parentPath).split(path.sep)[0]!=='local')assertPublic(bytes,entry.name);
  }
  // There is no notebook ZIP endpoint. Exercise an actual Git ZIP of what Git
  // would share in this disposable repo. Store entries uncompressed for byte checks.
@@ -189,6 +201,7 @@ it('recovers interrupted atomic writes before checking the shareable tree, hando
  expect(zip.includes('Public archive fixture')).toBe(true);
  expect(zip.includes('.aitiarch/local/')).toBe(false);
  assertPublic(zip,'Git ZIP');
+ assertImagePrivate(zip,'Git ZIP');
  await imageCopy.discard();
  await images.discard(image.id);
 },30_000);

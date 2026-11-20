@@ -1,5 +1,6 @@
 /** Per-note chat protocol. Deltas are provisional; only complete messages are accepted. */
 import type {EditorInfo} from './editor-context.ts';
+import type {SentImage} from './image-attachments.ts';
 export interface ContextChoice {moduleId:'this-note'|'other-notes'|'claude-sessions'|'codex-sessions'; ids:string[]}
 export interface ContextEntry {id:string;label:string;session?:import('./ide-sessions.ts').SessionDetails}
 export interface ContextSource {id:string;label:string;text:string;version:string;ephemeral?:true}
@@ -68,6 +69,8 @@ export interface ChatMessage {
  claims?:ChatClaim[];
  /** This reply interpreted the user's image. Its reference identifiers are never retained in the reply. */
  imageInterpretation?:true;
+ /** Preview metadata for memory-only turns. Never written to a chat sidecar. */
+ sentImages?:SentImage[];
  /** The reason the reply gave for citing nothing. */
  noCitation?:NoCitationReason;
  /** Set when the reply's citations need the person's attention; shown in words, with Ask again. */

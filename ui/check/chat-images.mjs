@@ -55,6 +55,7 @@ try{
  page.setDefaultTimeout(8000);
  await page.goto(url);
  await page.waitForSelector('.cm-editor');
+ const imageSupport=page.waitForResponse(response=>response.url().endsWith('/api/chat/image-availability'));
  await page.getByRole('button',{name:/^Chat/}).click();
  const panel=page.locator('#chat-panel'),composer=panel.getByRole('textbox',{name:'Message Aitiarch AI'});
  const review=panel.getByRole('region',{name:'What will be sent'});
@@ -65,7 +66,8 @@ try{
  await send.click();
  await panel.getByText('Synthetic text reply.',{exact:true}).waitFor();
 
- await page.waitForFunction(()=>document.querySelector('[aria-label="Attach images"]')?.getAttribute('aria-disabled')==='false');
+ assert((await (await imageSupport).json()).available);
+ assert.equal(await panel.getByRole('button',{name:'Attach images'}).count(),0);
  assert(await composer.evaluate(input=>{
   const data=new DataTransfer();data.setData('text/plain','ordinary text');
   return input.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
@@ -99,7 +101,11 @@ try{
   const encoded=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp'));
   return Array.from(new Uint8Array(await encoded.arrayBuffer()));
  });
- await panel.locator('input[type=file][accept*="image/webp"]').setInputFiles({name:'picker.webp',mimeType:'image/webp',buffer:Buffer.from(webp)});
+ await composer.evaluate((input,bytes)=>{
+  const data=new DataTransfer();
+  data.items.add(new File([Uint8Array.from(bytes)],'drop.webp',{type:'image/webp'}));
+  input.dispatchEvent(new DragEvent('drop',{dataTransfer:data,bubbles:true,cancelable:true}));
+ },webp);
  await panel.getByRole('img',{name:'Attached image 3'}).waitFor();
  for(const original of [originalJpeg,webp]){
   const status=await page.evaluate(async data=>(await fetch('/api/chat/image-stage',{
@@ -144,8 +150,8 @@ try{
   await remove.click();
   assert((await deleted).ok());
  }
- assert.deepEqual(await readdir(path.join(root,'local','images')),[]);
- console.log('Chat images passed: paste, drop, file picker, two distinct confirmations, and removal.');
+ assert(!(await readdir(path.join(root,'local'))).includes('images'));
+ console.log('Chat images passed: paste, drop, two distinct confirmations, and composer removal.');
 }finally{
  await browser?.close();watcher.stop();await app.close();
 }

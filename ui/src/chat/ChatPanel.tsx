@@ -13,7 +13,7 @@ import {investigateLine} from './investigate-usage.ts';
 import {whyRule,whyText} from '../../shared/chat-why.ts';
 import {nodeById} from '../../shared/pipeline-nodes.ts';
 import {CHAT_MESSAGES,type BudgetDetail,type ChatErrorCode,type ChatEvent,type ChatMessage,type ChatReview,type ChatUsage} from '../../shared/chat.ts';
-import {clipboardImages,ComposerImages,ImageConfirmation,ImageInterpretationNotice,imageSupportText,useChatImages,type ImagePreview} from './ImageAttachments.tsx';
+import {clipboardImages,ComposerImages,ImageConfirmation,ImageInterpretationNotice,SentImages,useChatImages,type ImagePreview} from './ImageAttachments.tsx';
 import {SESSION_NOTICES} from '../../shared/ide-sessions.ts';
 import {SessionPicker} from './SessionPicker.tsx';
 import {sessionChoices,type PickedSession} from './session-picker-model.ts';
@@ -160,7 +160,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
  const [councilProviders,setCouncilProviders]=useState<string[]>([]);
  const persona=useNodeSettings('chat');
  const [usage,setUsage]=useState<ChatUsage|null>(null),[persistence,setPersistence]=useState<'private'|'memory'>('memory'),[notice,setNotice]=useState(''),[adding,setAdding]=useState<string|null>(null);
- const imageDraft=useChatImages(setupView,setNotice),imageInput=useRef<HTMLInputElement>(null);
+ const imageDraft=useChatImages(setupView,setNotice);
  const sentAt=useRef(0),input=useRef<HTMLTextAreaElement>(null),log=useRef<HTMLDivElement>(null),abort=useRef<AbortController|null>(null),alive=useRef(true);
  const [pickedSessions,setPickedSessions]=useState<PickedSession[]>([]),[ctxOpen,setCtxOpen]=useState(false),[hoverThreads,setHoverThreads]=useState(false);
  const [invRefresh,setInvRefresh]=useState(0),[listRefresh,setListRefresh]=useState(0);
@@ -479,7 +479,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
      {t.status==='review'&&planCard&&planCard.id===t.id&&<>{planCard.notice&&<p className="chat-notice chat-plan-notice" role="alert">{planCard.notice}</p>}
       <PlanCard plan={planCard.plan} resume={planCard.resume} busy={busy} onApprove={()=>void approvePlan()} onReplan={b=>void replanCard(b)} onCancel={cancelPlan}/></>}
      {t.status==='review'&&nativeCard&&nativeCard.id===t.id&&nativeCard.review.normalPlan&&<NativePlanCard plan={nativeCard.review.normalPlan} safetyLabel={safety[nativeCard.review.normalPlan.providers[0]]??''} notice={nativeCard.notice} busy={busy} onApprove={()=>void approveNative()} onCancel={cancelNative}/>}
-     {t.status==='review'&&pending&&pending.requestId===t.id&&<ReviewCard key={pending.reviewId} review={pending} images={imageDraft.images} stopAsking={stopAsking} setStopAsking={setStopAsking} onSend={(confirmedImages,confirmedSkills)=>void send(pending,stopAsking,confirmedImages,confirmedSkills)} onCancel={cancelReview}/>}
+     {t.status==='review'&&pending&&pending.requestId===t.id&&<ReviewCard key={pending.reviewId} review={pending} images={imageDraft.images} stopAsking={stopAsking} setStopAsking={setStopAsking} onSend={(confirmedImages,confirmedSkills)=>void send(pending,stopAsking,confirmedImages,confirmedSkills)} onCancel={()=>{imageDraft.clear();cancelReview();}}/>}
      {t.inv?<>
       <InvestigateTurnView turn={t.inv} onOpen={(p,l)=>void openExcerpt(p,l)} onRestore={()=>void restore()} restoring={restoring} onContinue={()=>void continueTurn(t)}/>
       {t.status==='streaming'&&!t.inv.text&&!t.inv.trail.length&&!t.inv.thinking&&<p className="chat-wait" role="status" data-wait>{waitText(now-(t.sentAt??now))}</p>}
@@ -493,6 +493,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
       <div className="chat-message-tools"><button type="button" className="chat-stop" onClick={()=>stop(t)}>Stop</button></div></div>}
      {t.status==='complete'&&<div className="chat-message chat-ai" data-from="ai" data-provider={t.message?.provider}><span className="chat-who">{aiLabel(t.message?.provider)} · {reportedModelLabel(t.message?.model)}</span><ReplyMarkdown text={t.text} profile={profileForRole("normal-chat",t.message?.persona)}/>{t.message?.unstructured&&<p className="chat-unstructured">{UNSTRUCTURED_LABEL}</p>}{t.message?.echo&&<p className="chat-flag chat-echo">{ECHO_LABEL}</p>}
       <ImageInterpretationNotice shown={t.message?.imageInterpretation}/>
+      {t.message?.sentImages&&<SentImages images={t.message.sentImages}/>}
       {t.message&&<ReplyNotes message={t.message} question={t.question} busy={composing} onAskAgain={q=>void submit(q)} note={asked(t.message)}/>}<UsedSkills names={t.message?.skills}/>{t.message?.costUsd!==undefined&&<p className="chat-turn-cost">{turnCostText(t.message.costUsd)}</p>}
       {isNativeAnswerer(t.message?.provider)&&nativeUsageText(t.message?.nativeUsage)&&<p className="chat-turn-cost" data-usage="native">{nativeUsageText(t.message?.nativeUsage)}</p>}
       {t.message?.overCap&&<p className="council-calm council-overcap" role="alert" data-notice="over-cap"><span aria-hidden="true">!</span> {t.message.warning??OVER_CAP_TEXT}</p>}
@@ -561,17 +562,6 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
    <div className="chat-composer-bar">
     <ChatModeMenu value={mode} onChange={setMode} disabled={composing||busy}/>
     <div className="compose-right">
-     {mode==='chat'&&<>
-      <input ref={imageInput} type="file" hidden accept="image/png,image/jpeg,image/webp" multiple onChange={e=>{
-       const files=Array.from(e.target.files??[]);e.target.value='';if(!composing)void imageDraft.add(files);
-      }}/>
-      <button type="button" className="chat-ctl" aria-label="Attach images" title={imageSupportText(imageDraft.support)}
-       aria-disabled={composing||imageDraft.loading||!imageDraft.support.available} onClick={()=>{
-        if(composing||imageDraft.loading)return;
-        if(!imageDraft.support.available){setNotice(imageSupportText(imageDraft.support));return;}
-        imageInput.current?.click();
-       }}>Image</button>
-     </>}
      {mode==='chat'&&<ModelPicker view={setupView} onViewChange={onSetupChange} lastAnswer={lastAnswer} disabled={composing||busy} returnFocus={()=>input.current?.focus()} onChanged={()=>{if(pending)cancelReview();}}/>}
      <button type="submit" className="chat-send" aria-label="Send message" title={mode==='council'?'Review the Council question':undefined} disabled={!draft.trim()||composing}>
       <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10 16V4M5 9l5-5 5 5"/></svg>

@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {finishReply,type ReplySources} from '../server/chat/reply.ts';
 import {hash} from '../server/chat/context.ts';
-import {ImageConfirmation,ImageInterpretationNotice,ImageThumbnails,clipboardImages,imageSupportText} from '../src/chat/ImageAttachments.tsx';
+import {ImageConfirmation,ImageInterpretationNotice,ImageThumbnails,SentImages,clipboardImages,imageSupportText} from '../src/chat/ImageAttachments.tsx';
 import {inspectImageSource} from '../src/chat/image-source.ts';
 import {ChatRuntime} from '../server/chat/runtime.ts';
 import {ChatStore} from '../server/chat/store.ts';
@@ -70,11 +70,13 @@ async function runImageFixture(provider:'claude'|'codex',change?:'bytes'|'model'
  const approved=await confirmImageManifest(store,review,binding,{confirmImages:true,imageIds:[staged.id]});
  if(change==='bytes')approved.images[0].bytes[0]^=0xff;
  const cancel=new AbortController();
+ let deliveryFile:string|undefined;
  try{
   return await runFakeImageTransport({
    provider,command:change==='executable'?'unverified-cli':process.execPath,prefixArgs:[fixture,provider],
    input:'Synthetic reviewed prompt',selection:{model:change==='model'?'other-model':model,effort:null},approved,storage:store,signal:cancel.signal,
   },async(child,stdin)=>{
+   if(provider==='codex')deliveryFile=child.spawnargs.at(-2);
    if(change==='error'||change==='cancel'){
     expect(await readFile(child.spawnargs.at(-2)!)).toEqual(approved.images[0].bytes);
     if(change==='error')throw Error('Synthetic fixture failure.');
@@ -85,7 +87,8 @@ async function runImageFixture(provider:'claude'|'codex',change?:'bytes'|'model'
   });
  }finally{
   await store.discard(staged.id);
-  expect(await readdir(path.join(root,'local','images'))).toEqual([]);
+  if(deliveryFile)await expect(readFile(deliveryFile)).rejects.toMatchObject({code:'ENOENT'});
+  expect(await readdir(path.join(root,'local'))).not.toContain('images');
  }
 }
 
@@ -174,7 +177,7 @@ it('Codex receives only a host-owned copy of the reviewed image and keeps view_i
  expect(result.body).toBe('Synthetic reviewed prompt');
  expect(result.contents).toBe(result.processed);
  expect(path.dirname(result.image)).not.toBe(result.cwd);
- expect(path.dirname(result.image).endsWith(path.join('.aitiarch','local','images'))).toBe(true);
+ expect(path.dirname(path.dirname(result.image))).toBe(await realpath(tmpdir()));
  await expect(readFile(result.image)).rejects.toMatchObject({code:'ENOENT'});
 });
 
@@ -317,13 +320,21 @@ it('requires fresh image consent at the HTTP boundary even after enabling text b
   const stage=await put('image-stage',{data:png.toString('base64')});
   expect(stage.status).toBe(200);
   const image=await stage.json(),imageIds=[image.id];
+  const preview=base+'/api/chat/image-preview?id='+image.id;
+  expect(await fetch(preview).then(r=>r.status)).toBe(401);
+  expect(await fetch(preview,{headers:{cookie}}).then(r=>r.status)).toBe(404);
   expect(await fetch(base+'/api/chat/image-stage?id='+image.id,{headers:{cookie}}).then(r=>r.status)).toBe(404);
   const first=await review('image-first',imageIds);
   expect(first).toMatchObject({requiresConfirmation:true,images:{provider:'claude',model,images:[{id:image.id,sha256:expect.stringMatching(/^[a-f0-9]{64}$/)}]}});
   expect((await put('send',{reviewId:first.reviewId,confirmed:true,imageIds})).status).toBe(409);
   expect((await put('send',{reviewId:first.reviewId,confirmed:true,confirmImages:true,imageIds:['f'.repeat(32)]})).status).toBe(409);
   expect(write).not.toHaveBeenCalled();
-  expect(await (await put('send',{reviewId:first.reviewId,confirmed:true,confirmImages:true,imageIds})).text()).toContain('"imageInterpretation":true');
+  const events=await (await put('send',{reviewId:first.reviewId,confirmed:true,confirmImages:true,imageIds})).text();
+  expect(events).toContain('"imageInterpretation":true');
+  expect(events).toContain('"sentImages":');
+  const previewResponse=await fetch(preview,{headers:{cookie}});
+  expect(previewResponse.headers.get('cache-control')).toBe('no-store');
+  expect(Buffer.from(await previewResponse.arrayBuffer())).toEqual(png);
   expect(write).toHaveBeenCalledTimes(1);
   expect(write.mock.calls[0][0].approved.images[0].bytes.equals(png)).toBe(true);
   expect((await new ChatStore(root).read('fixture.md')).messages.map(message=>message.id)).not.toContain('image-first');
@@ -355,6 +366,14 @@ it('requires fresh image consent at the HTTP boundary even after enabling text b
   expect(codexEvents).toContain(`"estimated":${native.normalPlan.caps.codex.amount}`);
   expect(codexEvents).toContain('"unreportedCalls":1');
  }finally{watcher.stop();await app.close();}
+});
+
+it('shows a placeholder instead of a broken thumbnail for an expired image',()=>{
+ const markup=renderToStaticMarkup(createElement(SentImages,{images:[
+  {id:'expired',mime:'image/png',width:1,height:1,byteLength:72,expiresAt:0},
+ ]}));
+ expect(markup).toContain('image no longer available');
+ expect(markup).not.toContain('<img');
 });
 
 it('binds an image reference to the confirmed current send and renders only an unverified notice',()=>{

@@ -242,7 +242,7 @@ export function createApp(opts: AppOptions) {
   const councilIndexReady=opts.council?harnessReady.then(async h=>opts.council!.index??h?.index??await SessionIndex.open(harnessDirectory(store.rootReal))):Promise.resolve(null);
   const councilReady=opts.council?Promise.all([inkReady,councilIndexReady]).then(async([ink,index])=>new CouncilService({store,ink,index:index!,history:new CouncilHistory(index!,1024*1024,store.rootReal),availabilityChecks:opts.council!.availabilityChecks,ledger:new (await import('./ledger-store.ts')).LedgerStore(store.rootReal),adapters:opts.council!.adapters,routing:opts.council!.routing,codexSkills})):Promise.resolve(null);
   const normalReady=Promise.all([councilIndexReady,councilReady]).then(([index,council])=>index&&council?new NormalChat({index,questions:new QuestionStore(index.dir),council,adapters:opts.council!.adapters,routing:opts.council!.routing}):undefined);
-  const imageRecovery=stagedImages.recoverAbandoned().catch(()=>{console.warn('Private image recovery was unavailable for this notebook.');});
+  const imageRecovery=stagedImages.recoverAbandoned().catch(()=>{console.warn('Temporary image recovery was unavailable.');});
   const chatReady:Promise<ChatRuntime>=Promise.all([inkReady,harnessReady,normalReady]).then(([ink,harness,normal])=>{const runtime=new ChatRuntime(store,ink,chatStore,opts.provider,opts.sessionModules,(node,options)=>nodeSettings.extras(node,options),harness??undefined,diagramImages,normal,{store:stagedImages,delivery:opts.chatImageDelivery},codexSkills);chatRef.resolve(runtime);return runtime;});
   const chatInsertion=insertionsReady.then(insertions=>new ChatInsertion(store,chatStore,insertions));
   const councilInsertion=insertionsReady.then(insertions=>new CouncilInsertion(store,insertions));
@@ -622,13 +622,20 @@ export function createApp(opts: AppOptions) {
       if(typeof data!=='string'||!data.length||data.length>maxEncoded||data.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(data))
         return json(res,400,{error:'invalid_image',message:'Attach a valid PNG of at most 5 MiB.'});
       try{await imageRecovery;return json(res,200,await stagedImages.stage(Buffer.from(data,'base64')));}
-      catch{return json(res,409,{error:'invalid_image',message:'This image could not be staged. Check that it is a supported PNG and this notebook has verified private storage.'});}
+      catch{return json(res,409,{error:'invalid_image',message:'This image could not be staged. Check that it is a supported PNG and temporary storage is available.'});}
     }
     if(url.pathname==='/api/chat/image-remove'&&req.method==='PUT'){
       const body=await readBody(req,128) as {id?:unknown}|null;
       if(typeof body?.id!=='string'||!/^[0-9a-f]{32}$/.test(body.id))return json(res,400,{error:'invalid_image',message:'Invalid staged image ID.'});
-      await stagedImages.discard(body.id).catch(()=>{});
+      await stagedImages.releaseDraft(body.id).catch(()=>{});
       return json(res,200,{});
+    }
+    if(url.pathname==='/api/chat/image-preview'&&req.method==='GET'){
+      try{
+        const {bytes}=await stagedImages.readSent(url.searchParams.get('id')??'');
+        res.writeHead(200,{'Content-Type':'image/png','X-Content-Type-Options':'nosniff','Cache-Control':'no-store','Referrer-Policy':'no-referrer'});
+        return res.end(bytes);
+      }catch{return json(res,404,{error:'not_found'});}
     }
     // SEND PATH 1 of 2. /api/chat/review + /api/chat/send run the one-off chat and conversation turns whose profile is "notes" (no tools) or "diagrams" (Read in the PNG folder); the review shows what is sent and
     // send re-asks the gate. A turn that carries files or the repo (profile "investigate") never goes through here: it goes through /api/conversation/plan, approve and turn (path 2).

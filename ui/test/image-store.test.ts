@@ -1,4 +1,4 @@
-import {mkdir,mkdtemp,readFile,readdir,realpath,rename,writeFile,symlink} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,readdir,realpath,writeFile} from 'node:fs/promises';
 import {createHash,randomBytes} from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,7 +29,6 @@ function png({width=1,height=1,pixels=Buffer.from([0,0,0,0,255]),extra=[] as Buf
 }
 
 let root:string;
-let directory:string;
 const stagedName=(id:string)=>`stage-${process.pid}-${id}.png`;
 beforeEach(async()=>{
  const work=await mkdtemp(path.join(await realpath(os.tmpdir()),'aitiarch-images-'));
@@ -37,11 +36,33 @@ beforeEach(async()=>{
  await mkdir(config);
  vi.stubEnv('AITIARCH_CONFIG_DIR',config);
  root=path.join(work,'.aitiarch');
- directory=path.join(root,'local','images');
 });
 afterEach(()=>vi.unstubAllEnvs());
 
-it('stages only decoded-shape PNG data, strips metadata, and keeps the bytes under local',async()=>{
+it('stages and cancels images for a legacy notebook without writing into it',async()=>{
+ await mkdir(root);
+ const images=new ImageStore(root);
+ const staged=await images.stage(png());
+ expect((await images.read(staged.id)).bytes).toEqual(png());
+ expect(await readdir(root)).toEqual([]);
+ await images.releaseDraft(staged.id);
+ await expect(images.read(staged.id)).rejects.toThrow(/unknown/i);
+});
+
+it('retains a sent stage for one hour even after the composer releases it',async()=>{
+ await resolveProjectStorage(root,{create:true});
+ let now=0;
+ const images=new ImageStore(root,()=>now);
+ const staged=await images.stage(png());
+ images.markSent([staged.id]);
+ await images.releaseDraft(staged.id);
+ now=60*60*1000-1;
+ expect((await images.readSent(staged.id)).bytes).toEqual(png());
+ now++;
+ await expect(images.readSent(staged.id)).rejects.toThrow(/expired/i);
+});
+
+it('stages only decoded-shape PNG data, strips metadata, and keeps the bytes under OS temp',async()=>{
  expect((await resolveProjectStorage(root,{create:true})).ok).toBe(true);
  const images=new ImageStore(root);
  const sentinel='synthetic-private-exif-sentinel';
@@ -51,10 +72,14 @@ it('stages only decoded-shape PNG data, strips metadata, and keeps the bytes und
  expect(descriptor).toEqual({id:expect.stringMatching(/^[a-f0-9]{32}$/),mime:'image/png',width:1,height:1,byteLength:loaded.bytes.length});
  expect(loaded.bytes).toEqual(png());
  expect(loaded.sha256).toBe(createHash('sha256').update(png()).digest('hex'));
+ const copy=await images.copyForTransport(loaded.bytes);
+ const directory=path.dirname(copy.file);
+ expect(path.dirname(directory)).toBe(await realpath(os.tmpdir()));
  expect(await readFile(path.join(directory,stagedName(descriptor.id)))).toEqual(png());
  expect(await readdir(root)).toEqual(['.local-storage-v1','local']);
  await images.discard(descriptor.id);
- expect(await readdir(directory)).toEqual([]);
+ await expect(readFile(path.join(directory,stagedName(descriptor.id)))).rejects.toMatchObject({code:'ENOENT'});
+ await copy.discard();
 });
 
 it('rejects spoofing, animation, oversize inputs, pixel bombs, trailing data and invalid scanlines before writing',async()=>{
@@ -68,49 +93,40 @@ it('rejects spoofing, animation, oversize inputs, pixel bombs, trailing data and
  expect(await readdir(path.join(root,'local'))).not.toContain('images');
 });
 
-it('fails closed for legacy roots, foreign IDs, traversal and tampered stages',async()=>{
- await mkdir(root);
- await expect(new ImageStore(root).stage(png())).rejects.toThrow(/legacy|unsupported/i);
- expect(await readdir(root)).toEqual([]);
- root=path.join(path.dirname(root),'managed','.aitiarch');
- await mkdir(path.dirname(root));
- await resolveProjectStorage(root,{create:true});
+it('fails closed for foreign IDs, traversal and tampered stages',async()=>{
  const images=new ImageStore(root);
  const staged=await images.stage(png());
  await expect(new ImageStore(root).read(staged.id)).rejects.toThrow();
  await expect(images.read('../'+staged.id)).rejects.toThrow();
- const file=path.join(root,'local','images',stagedName(staged.id));
+ const copy=await images.copyForTransport(png());
+ const file=path.join(path.dirname(copy.file),stagedName(staged.id));
  await writeFile(file,png({pixels:Buffer.from([0,255,0,0,255])}));
  await expect(images.read(staged.id)).rejects.toThrow(/changed/i);
+ await images.discard(staged.id);
+ await copy.discard();
 });
 
-it('refuses linked destinations and expires only stages that it owns',async()=>{
- await resolveProjectStorage(root,{create:true});
- const elsewhere=path.join(path.dirname(root),'outside');
- await mkdir(elsewhere);
- await symlink(elsewhere,directory,process.platform==='win32'?'junction':'dir');
- await expect(new ImageStore(root).stage(png())).rejects.toThrow();
- expect(await readdir(elsewhere)).toEqual([]);
- await rename(directory,directory+'-fixture-link');
+it('expires only the draft stage that it owns',async()=>{
  let now=0;
  const images=new ImageStore(root,()=>now);
  const expired=await images.stage(png());
- const original=path.join(directory,'original.png');
- await writeFile(original,png());
- now=24*60*60*1000;
+ const other=await images.stage(png());
+ images.markSent([other.id]);
+ now=16*60*1000;
  await expect(images.read(expired.id)).rejects.toThrow(/expired/i);
- expect(await readdir(directory)).toEqual(['original.png']);
+ expect((await images.readSent(other.id)).bytes).toEqual(png());
+ await images.discard(other.id);
 });
 
 it('recovers only owned image files from a dead process on restart',async()=>{
- await resolveProjectStorage(root,{create:true});
- await mkdir(directory);
  const owner=12345;
+ const prefix='aitiarch-image-recovery-'+randomBytes(8).toString('hex')+'-';
+ const directory=await mkdtemp(path.join(await realpath(os.tmpdir()),prefix+owner+'-'));
  const deadStage=`stage-${owner}-${'a'.repeat(32)}.png`;
  const deadCopy=`delivery-${owner}-${'b'.repeat(32)}.png`;
  const kept=[`stage-${process.pid}-${'c'.repeat(32)}.png`,`${'d'.repeat(32)}.png`,'original.png'];
  for(const name of [deadStage,deadCopy,...kept])await writeFile(path.join(directory,name),'Synthetic partial image');
- const store=new ImageStore(root,Date.now,pid=>pid!==owner);
+ const store=new ImageStore(root,Date.now,pid=>pid!==owner,()=>prefix);
  await store.recoverAbandoned();
  expect((await readdir(directory)).sort()).toEqual(kept.sort());
 });

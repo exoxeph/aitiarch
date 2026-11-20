@@ -330,6 +330,7 @@ export class ChatRuntime {
     await this.assertSkills(frozen.skillKey);
    }
    if(controller.signal.aborted)throw new ChatError('cancelled');
+   const sentImages=approvedImages&&this.imageInput!.store.markSent(approvedImages.manifest.images.map(image=>image.id));
    if(input.dontAskAgain===true&&!frozen.privateContext&&!approvedImages&&!frozen.skillKey)this.dontAsk=true;
    if(frozen.privateContext)s.privateContext=true;
    s.calls.push(Date.now());s.usage.calls++;called=true;emit({type:'start',id:request.id,...(frozen.profile?{profile:frozen.profile}:{})});
@@ -381,7 +382,7 @@ export class ChatRuntime {
    const validated=validateProductResult({...result,answer:finished.body,claims:[]},request.id,request,redact,hash,answerer);
    const message:ChatMessage={id:request.id,role:'assistant',body:validated.body,at:new Date().toISOString(),provider:answerer,model:validated.model,...(nativeResult?{nativeUsage:nativeResult.usage,...(nativeResult.overCap?{overCap:true as const,warning:nativeResult.warning}:{} )}:{}),evidence:finished.claims.flatMap(c=>c.status==='found'&&c.source!=='file'&&c.sourceHash?[{sourceId:c.sourceId,sourceHash:c.sourceHash,quote:c.quote}]:[]),usage:result.usage,insertionBlocked:!!s.privateContext||secretKinds(result.answer).length>0||secretKinds(validated.body).length>0,
    claims:finished.claims,...(finished.noCitation?{noCitation:finished.noCitation}:{}),...(finished.citation?{citation:finished.citation}:{}),...(request.persona?{persona:request.persona,contract:checkContract(request.persona,validated.body)}:{}),...(gate.echo||echoes(validated.body,review.instruction)?{echo:true as const}:{}),...(frozen.skillNames.length?{skills:frozen.skillNames}:{}),...(frozen.session?{session:frozen.session.id}:{}),...(facts.reads.length?{diagramReads:facts.reads}:{}),...(facts.misses.length?{diagramMisses:facts.misses}:{}),...(facts.costUsd!==null?{costUsd:facts.costUsd}:{}),...(review.editor&&review.editor.path!==review.path?{askedOn:review.editor.path}:{}),...(s.privateContext?{ephemeral:true as const}:{})};
-   if(finished.imageInterpretation){message.imageInterpretation=true;message.ephemeral=true;message.insertionBlocked=true;}
+   if(finished.imageInterpretation){message.imageInterpretation=true;message.ephemeral=true;message.insertionBlocked=true;message.sentImages=sentImages;}
    stage='save'; // from here on, a failure is about saving the reply
    let persistence:'memory'|'private';
    if(s.privateContext||finished.imageInterpretation){const messages=this.ephemeral.get(review.path)??[];if(messages.length>=200)throw new ChatError('budget_reached');messages.push(message);this.ephemeral.set(review.path,messages);persistence='memory';}

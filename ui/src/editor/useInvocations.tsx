@@ -21,7 +21,7 @@ import {useNodeSettings} from '../skills/useNodeSettings.ts';
 import {NODE_LABEL} from '../skills/skills-model.ts';
 import {nodeFor} from '../../shared/node-settings.ts';
 import type {SkillsReview} from '../../shared/node-settings.ts';
-import {clipboardImages,ComposerImages,ImageConfirmation,ImagePicker,useChatImages} from '../chat/ImageAttachments.tsx';
+import {clipboardImages,ComposerImages,ImageConfirmation,useChatImages} from '../chat/ImageAttachments.tsx';
 import type {ReviewedImageManifest} from '../../shared/image-attachments.ts';
 /** The packet the server sends back has a "skills" entry beside the request; the request itself is everything else. */
 const exactRequest=(packet:unknown)=>{const {skills:_skills,review:_review,...rest}=packet as Record<string,unknown>;return rest;};
@@ -173,7 +173,6 @@ export function useInvocations(path: string, view: RefObject<EditorView | null>,
     {!isVisualize&&<ComposerImages draft={imageDraft} disabled={busy}/>}
     {asking && <label>Question for {providerLabel}<input aria-label={`Question for ${providerLabel}`} placeholder="Ask about this selection…" maxLength={8000} autoFocus
       value={draft.input.question} onChange={e => setDraft({ input: { ...draft.input, question: e.target.value } })} /></label>}
-    {!isVisualize&&<ImagePicker draft={imageDraft} disabled={busy}/>}
     {imageNotice&&<p role="status" className="small muted">{imageNotice}</p>}
     {imageIds.length>0&&hasPacket&&<ImageConfirmation checked={imagesConfirmed} onChange={setImagesConfirmed} images={imageDraft.images} showPreviews={false}/>}
     {isVisualize && <fieldset className="persona-switch renderer-switch" disabled={busy}>

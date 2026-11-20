@@ -1,16 +1,19 @@
+import {execFile} from 'node:child_process';
 import {createHash,randomBytes} from 'node:crypto';
 import {constants,type Stats} from 'node:fs';
-import {lstat,mkdir,open,opendir,unlink} from 'node:fs/promises';
+import {lstat,mkdtemp,open,opendir,realpath,rmdir,unlink} from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {crc32,deflate,inflate} from 'node:zlib';
 import {IMAGE_MAX_BYTES,IMAGE_MAX_PIXELS,IMAGE_SEND_MAX_BYTES,IMAGE_SEND_MAX_COUNT,type StagedImage} from '../shared/image-attachments.ts';
-import {assertStoragePath,resolveProjectStorage,storageErrorCode} from './project-storage.ts';
+import {assertStoragePath,storageErrorCode} from './project-storage.ts';
 
 const SIGNATURE=Buffer.from('89504e470d0a1a0a','hex');
 const ID=/^[a-f0-9]{32}$/;
 const OWNED_IMAGE=/^(?:stage|delivery)-([1-9][0-9]{0,9})-[a-f0-9]{32}\.png$/;
-const LIFETIME_MS=15*60*1000;
+const DRAFT_LIFETIME_MS=15*60*1000;
+const SENT_LIFETIME_MS=60*60*1000;
 const MAX_STAGED=IMAGE_SEND_MAX_COUNT*2;
 const inflateRows=promisify(inflate);
 const deflateRows=promisify(deflate);
@@ -81,6 +84,7 @@ interface Stage {
  sha256:string;
  entry:Stats;
  until:number;
+ sent?:true;
  timer:ReturnType<typeof setTimeout>;
 }
 
@@ -99,52 +103,114 @@ async function removeOwned(file:string,entry:Stats){
  await unlink(file);
 }
 
+function userTempPrefix(){
+ const {uid,homedir,username}=os.userInfo();
+ const user=hash(Buffer.from(uid===-1?JSON.stringify([homedir.toLowerCase(),username.toLowerCase()]):String(uid)));
+ return `aitiarch-images-${user.slice(0,20)}-`;
+}
+
+async function privateDirectory(dir:string){
+  await assertStoragePath({lstat},dir);
+ const stat=await lstat(dir);
+ const uid=process.getuid?.();
+ if(!stat.isDirectory()||(uid!==undefined&&(stat.uid!==uid||(stat.mode&0o077)!==0)))
+  throw Error('Image temp storage is not private.');
+ return stat;
+}
+
+// Windows does not implement POSIX modes. Set a protected ACL before writing any image bytes.
+async function windowsDirectoryAcl(dir:string,mode:'restrict'|'verify'){
+ const systemRoot=process.env.SystemRoot;
+ if(!systemRoot||!path.isAbsolute(systemRoot))throw Error('Windows system directory unavailable.');
+ const powershell=path.join(systemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+ const script=[
+  "$ErrorActionPreference='Stop'",
+  '$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User',
+  ...(mode==='restrict'?[
+   '$acl=[Security.AccessControl.DirectorySecurity]::new()',
+   '$acl.SetOwner($sid)',
+   '$acl.SetAccessRuleProtection($true,$false)',
+   "$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow'))",
+   'Set-Acl -LiteralPath $env:AITIARCH_IMAGE_TEMP -AclObject $acl',
+  ]:[
+   '$acl=Get-Acl -LiteralPath $env:AITIARCH_IMAGE_TEMP',
+   'if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { exit 1 }',
+  ]),
+ ].join(';');
+ await promisify(execFile)(powershell,['-NoProfile','-NonInteractive','-Command',script],{
+  env:{SystemRoot:systemRoot,AITIARCH_IMAGE_TEMP:dir},shell:false,windowsHide:true,timeout:10_000,
+ });
+}
+
+let processDirectory:Promise<{dir:string;identity:Stats}>|undefined;
+function imageDirectory(){
+ processDirectory??=(async()=>{
+  const dir=await mkdtemp(path.join(await realpath(os.tmpdir()),`${userTempPrefix()}${process.pid}-`));
+  if(process.platform==='win32')await windowsDirectoryAcl(dir,'restrict');
+  return {dir,identity:await privateDirectory(dir)};
+ })().catch(error=>{processDirectory=undefined;throw error;});
+ return processDirectory;
+}
+
 export class ImageStore {
- private readonly root:string;
+ private readonly notebookRoot:string;
  private readonly now:()=>number;
  private readonly isAlive:typeof ownerAlive;
+ private readonly tempPrefix:typeof userTempPrefix;
  private readonly stages=new Map<string,Stage>();
  private staging=false;
- constructor(root:string,now=Date.now,isAlive=ownerAlive){this.root=root;this.now=now;this.isAlive=isAlive;}
-
- private async imageDirectory(create=false){
-  const layout=await resolveProjectStorage(this.root);
-  if(!layout.ok){if(create)throw Error(layout.reason);return null;}
-  const dir=layout.privatePaths.images;
-  await assertStoragePath({lstat},dir);
-  if(create)await mkdir(dir,{mode:0o700}).catch(error=>{if(storageErrorCode(error)!=='EEXIST')throw error;});
-  return dir;
+ constructor(notebookRoot:string,now=Date.now,isAlive=ownerAlive,tempPrefix=userTempPrefix){
+  this.notebookRoot=notebookRoot;
+  this.now=now;
+  this.isAlive=isAlive;
+  this.tempPrefix=tempPrefix;
  }
 
- private async ownedPath(kind:'stage'|'delivery',id:string,create=false){
+ private setExpiry(id:string,record:Stage,lifetime:number){
+  clearTimeout(record.timer);
+  record.until=this.now()+lifetime;
+  record.timer=setTimeout(()=>void this.discard(id).catch(()=>{}),lifetime);
+  record.timer.unref();
+ }
+
+ private async ownedPath(kind:'stage'|'delivery',id:string){
   if(!ID.test(id))throw Error('Invalid staged image ID.');
-  const dir=await this.imageDirectory(create);
-  if(!dir)throw Error('Private image storage is unavailable.');
+  const {dir,identity}=await imageDirectory();
+  const relative=path.relative(this.notebookRoot,dir);
+  if(relative===''||(!path.isAbsolute(relative)&&relative!=='..'&&!relative.startsWith('..'+path.sep)))
+   throw Error('Image temp storage cannot be inside the notebook.');
+  const current=await privateDirectory(dir);
+  if(current.ino!==identity.ino||current.dev!==identity.dev||current.birthtimeMs!==identity.birthtimeMs)
+   throw Error('Image temp directory changed.');
   const file=path.join(dir,`${kind}-${process.pid}-${id}.png`);
   await assertStoragePath({lstat},file);
   return file;
  }
 
  async recoverAbandoned(){
-  const dir=await this.imageDirectory();
-  if(!dir)return;
-  const entries=await opendir(dir).catch(error=>{if(storageErrorCode(error)==='ENOENT')return null;throw error;});
-  if(!entries)return;
-  let scanned=0;
+  const root=await realpath(os.tmpdir()),prefix=this.tempPrefix();
+  const entries=await opendir(root);
   for await(const entry of entries){
-   if(++scanned>4096)break;
-   const owner=OWNED_IMAGE.exec(entry.name);
-   if(!owner||!entry.isFile()||this.isAlive(Number(owner[1])))continue;
-   const file=path.join(dir,entry.name);
+   if(!entry.isDirectory()||!entry.name.startsWith(prefix))continue;
+   const owner=/^([1-9][0-9]{0,9})-[a-zA-Z0-9]{6}$/.exec(entry.name.slice(prefix.length));
+   if(!owner||Number(owner[1])===process.pid||this.isAlive(Number(owner[1])))continue;
+   const dir=path.join(root,entry.name);
    try{
-    const stat=await lstat(file);
-    if(stat.isFile()&&stat.nlink===1)await removeOwned(file,stat);
+    await privateDirectory(dir);
+    if(process.platform==='win32')await windowsDirectoryAcl(dir,'verify');
+    const files=await opendir(dir);
+    for await(const candidate of files){
+     if(!candidate.isFile()||OWNED_IMAGE.exec(candidate.name)?.[1]!==owner[1])continue;
+     const file=path.join(dir,candidate.name);
+     await removeOwned(file,await lstat(file)).catch(()=>{});
+    }
+    await rmdir(dir);
    }catch{/* Changed, inaccessible or held files remain private. */}
   }
  }
 
  private async writeOwned(kind:'stage'|'delivery',id:string,bytes:Buffer){
-  const file=await this.ownedPath(kind,id,true),handle=await open(file,'wx',0o600);
+  const file=await this.ownedPath(kind,id),handle=await open(file,'wx',0o600);
   let entry:Stats|undefined;
   try{
    try{entry=await handle.stat();await handle.writeFile(bytes);}
@@ -156,7 +222,7 @@ export class ImageStore {
   return {file,entry};
  }
 
- /** Provider copies use the same project-private ownership and startup sweep as stages. */
+ /** Provider copies use the same temp directory and startup sweep as stages. */
  async copyForTransport(bytes:Buffer){
   if(!bytes.length||bytes.length>IMAGE_MAX_BYTES)throw Error('Invalid transport image size.');
   const {file,entry}=await this.writeOwned('delivery',randomBytes(16).toString('hex'),bytes);
@@ -164,17 +230,37 @@ export class ImageStore {
  }
 
  async stage(input:Buffer):Promise<StagedImage>{
-  if(this.staging||this.stages.size>=MAX_STAGED)throw Error('Image staging is full or busy.');
+  if(this.staging||Array.from(this.stages.values()).filter(stage=>!stage.sent).length>=MAX_STAGED)
+   throw Error('Image staging is full or busy.');
   this.staging=true;
   try{
    const {width,height,bytes}=await canonicalPng(input);
    const id=randomBytes(16).toString('hex'),{entry}=await this.writeOwned('stage',id,bytes);
    const descriptor:StagedImage={id,mime:'image/png',width,height,byteLength:bytes.length};
-   const timer=setTimeout(()=>void this.discard(id).catch(()=>{}),LIFETIME_MS);
+   const timer=setTimeout(()=>void this.discard(id).catch(()=>{}),DRAFT_LIFETIME_MS);
    timer.unref();
-   this.stages.set(id,{descriptor,entry,sha256:hash(bytes),until:this.now()+LIFETIME_MS,timer});
+   this.stages.set(id,{descriptor,entry,sha256:hash(bytes),until:this.now()+DRAFT_LIFETIME_MS,timer});
    return {...descriptor};
   }finally{this.staging=false;}
+ }
+
+ markSent(ids:readonly string[]){
+  if(ids.some(id=>(this.stages.get(id)?.until??0)<=this.now()))throw Error('A staged image expired.');
+  return ids.map(id=>{
+   const record=this.stages.get(id)!;
+   record.sent=true;
+   this.setExpiry(id,record,SENT_LIFETIME_MS);
+   return {...record.descriptor,expiresAt:record.until};
+  });
+ }
+
+ async readSent(id:string){
+  if(!this.stages.get(id)?.sent)throw Error('Unknown sent image.');
+  return this.read(id);
+ }
+
+ async releaseDraft(id:string){
+  if(!this.stages.get(id)?.sent)await this.discard(id);
  }
 
  async read(id:string){

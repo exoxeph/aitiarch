@@ -64,7 +64,7 @@ try{
   if(!view.hasFocus){view.focus();return false;}
   return true;
  },quote);
- const review=page.locator('.invocation-review'),attach=review.getByRole('button',{name:'Attach images'});
+ const review=page.locator('.invocation-review');
  async function checkPreview(surface,name,width,input){
    const thumbnail=surface.getByRole('button',{name:'Enlarge image 1'});
    const preview=page.getByRole('dialog',{name:'Image preview'});
@@ -89,11 +89,14 @@ try{
  const cancel=()=>review.getByRole('button',{name:'Cancel preview'}).click();
  async function startDraft(label){
   await selectQuote();
+  const imageSupport=page.waitForResponse(response=>response.url().endsWith('/api/chat/image-availability?surface=invoked'));
   await page.getByRole('button',{name:label,exact:true}).click();
-  await page.waitForFunction(()=>[...document.querySelectorAll('.invocation-review button')].some(b=>b.textContent==='Attach images'&&!b.disabled));
-  const chooser=page.waitForEvent('filechooser');
-  await attach.click();
-  await (await chooser).setFiles({name:'fixture.png',mimeType:'image/png',buffer:png});
+  assert((await (await imageSupport).json()).available);
+  await review.evaluate((target,bytes)=>{
+   const dataTransfer=new DataTransfer();
+   dataTransfer.items.add(new File([Uint8Array.from(bytes)],'drop.png',{type:'image/png'}));
+   target.dispatchEvent(new DragEvent('drop',{dataTransfer,bubbles:true,cancelable:true}));
+  },Array.from(png));
   await review.getByRole('img',{name:'Attached image 1'}).waitFor();
  }
  for(const width of [640,1440]){
@@ -138,6 +141,7 @@ try{
  const marginThread=page.locator('.thought-rails .thought-blob[data-generated-complete="true"]');
  await page.setViewportSize({width:640,height:900});
  await marginThread.waitFor({state:'detached'});
+ const threadImageSupport=page.waitForResponse(response=>response.url().endsWith('/api/chat/image-availability?surface=thread'));
  await openThread();
  const composer=page.getByRole('textbox',{name:'Write back'});
  assert(await composer.evaluate(input=>{
@@ -147,7 +151,7 @@ try{
  }),'The image handler must preserve the default browser action for ordinary text paste.');
  const pasteThreadImage=async()=>{
   await composer.fill('What do you see?');
-  await page.waitForFunction(()=>[...document.querySelectorAll('.thread-card button')].some(b=>b.textContent==='Attach images'&&!b.disabled));
+  assert((await (await threadImageSupport).json()).available);
   await composer.evaluate((input,data)=>{
     const clipboardData=new DataTransfer();
     clipboardData.items.add(new File([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],'pasted.png',{type:'image/png'}));

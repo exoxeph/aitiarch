@@ -16,6 +16,11 @@ export interface StagedImage {
  height:number;
 }
 
+/** Kept only in memory alongside an image turn. */
+export interface SentImage extends StagedImage {
+ expiresAt:number;
+}
+
 /** Server-owned snapshot of the images confirmed for a single review/send. */
 export interface ConfirmedImageSend {
  sendId:string;

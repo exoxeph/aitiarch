@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {IMAGE_SEND_MAX_BYTES,IMAGE_SEND_MAX_COUNT,IMAGE_WARNING,type ImageAvailability,type StagedImage} from '../../shared/image-attachments.ts';
+import {IMAGE_SEND_MAX_BYTES,IMAGE_SEND_MAX_COUNT,IMAGE_WARNING,type ImageAvailability,type SentImage,type StagedImage} from '../../shared/image-attachments.ts';
 import {chatImageAvailability,removeChatImage,stageChatImage,type ImageSurface} from '../api.ts';
 import {imageAsPng} from './image-source.ts';
 
@@ -87,19 +87,6 @@ export function useChatImages(settings:unknown,showNotice:(text:string)=>void,su
  return {images,support,loading,add,remove,clear,info,dismissInfo:()=>setDismissed(support.reason)};
 }
 
-export function ImagePicker({draft,disabled}:{draft:ReturnType<typeof useChatImages>;disabled:boolean}){
- const picker=useRef<HTMLInputElement>(null);
- return <div className="chat-image-picker">
-  <input type="file" ref={picker} hidden multiple accept="image/png,image/jpeg,image/webp" disabled={disabled||draft.loading||!draft.support.available} onChange={e=>{
-   const files=Array.from(e.target.files??[]);
-   e.target.value='';
-   void draft.add(files);
-  }}/>
-  <button type="button" disabled={disabled||draft.loading||!draft.support.available} title={imageSupportText(draft.support)} onClick={()=>picker.current?.click()}>Attach images</button>
-  {!draft.support.available&&<span className="small muted"> {imageSupportText(draft.support)}</span>}
- </div>;
-}
-
 export function ComposerImages({draft,disabled}:{draft:ReturnType<typeof useChatImages>;disabled:boolean}){
  if(!draft.images.length&&!draft.loading)return null;
  return <div className="composer-images">
@@ -111,15 +98,16 @@ export function ComposerImages({draft,disabled}:{draft:ReturnType<typeof useChat
  </div>;
 }
 
-export function ImageThumbnails({images,onRemove,loading=false}:{images:readonly ImagePreview[];onRemove?:(id:string)=>void;loading?:boolean}){
+export function ImageThumbnails({images,onRemove,onUnavailable,loading=false}:{images:readonly ImagePreview[];onRemove?:(id:string)=>void;onUnavailable?:(id:string)=>void;loading?:boolean}){
  const dialog=useRef<HTMLDialogElement>(null);
  const [view,setView]=useState<{image:ImagePreview;index:number}|null>(null);
  useEffect(()=>{if(view&&!dialog.current?.open)dialog.current?.showModal();},[view]);
+ useEffect(()=>{if(view&&!images.some(image=>image.id===view.image.id))dialog.current?.close();},[images,view]);
  return <>
   <ul className="chat-image-list" aria-label="Attached images">{images.map((image,index)=>
    <li key={image.id}>
     <button type="button" className="chat-image-enlarge" aria-label={`Enlarge image ${index+1}`} onClick={()=>setView({image,index})}>
-     <img src={image.src} alt={`Attached image ${index+1}`} width={64} height={48}/>
+     <img src={image.src} alt={`Attached image ${index+1}`} width={64} height={48} onError={()=>onUnavailable?.(image.id)}/>
     </button>
     {onRemove&&<button type="button" className="chat-image-remove" aria-label={`Remove image ${index+1}`} onClick={()=>onRemove(image.id)}>×</button>}
    </li>
@@ -132,6 +120,22 @@ export function ImageThumbnails({images,onRemove,loading=false}:{images:readonly
     <img src={view.image.src} alt={`Attached image ${view.index+1}`}/>
    </>}
   </dialog>
+ </>;
+}
+
+export function SentImages({images}:{images:readonly SentImage[]}){
+ const [now,setNow]=useState(Date.now),[missing,setMissing]=useState<string[]>([]);
+ const available=images.filter(image=>image.expiresAt>now&&!missing.includes(image.id));
+ const nextExpiry=Math.min(...available.map(image=>image.expiresAt));
+ useEffect(()=>{
+  if(!Number.isFinite(nextExpiry))return;
+  const timer=setTimeout(()=>setNow(Date.now()),Math.max(0,nextExpiry-Date.now()));
+  return()=>clearTimeout(timer);
+ },[nextExpiry]);
+ return <>
+  {available.length>0&&<ImageThumbnails images={available.map(image=>({...image,src:'/api/chat/image-preview?id='+encodeURIComponent(image.id)}))}
+   onUnavailable={id=>setMissing(ids=>ids.includes(id)?ids:[...ids,id])}/>}
+  {available.length<images.length&&<p className="small muted">image no longer available</p>}
  </>;
 }
 

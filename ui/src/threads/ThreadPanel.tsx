@@ -2,7 +2,7 @@ import {profileForRole} from '../../shared/reply-render-profile.ts';
 import {DiagramSlot} from '../diagrams/DiagramSlot.tsx';
 import {selectionLabel,reportedModelLabel} from '../../shared/model-settings.ts';
 import {ReplyMarkdown} from '../ink/ReplyMarkdown.tsx';
-import {clipboardImages,ComposerImages,ImageConfirmation,ImageInterpretationNotice,ImagePicker,useChatImages} from '../chat/ImageAttachments.tsx';
+import {clipboardImages,ComposerImages,ImageConfirmation,ImageInterpretationNotice,useChatImages} from '../chat/ImageAttachments.tsx';
 import type {ReviewedImageManifest} from '../../shared/image-attachments.ts';
 import {DiagramReveal,Streamed,Thinking} from '../ink/streaming.tsx';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
@@ -149,7 +149,6 @@ function ThreadCard({item,path,version,saved,insert,memory,visible=true,showIgno
    <input aria-label="Write back" placeholder="Write back…" value={question} disabled={!!review||busy} maxLength={8000} onChange={e=>setQuestion(e.target.value)}
     onPaste={e=>{const files=clipboardImages(e.clipboardData);if(files.length){e.preventDefault();e.stopPropagation();void imageDraft.add(files);}}}/>
    <button className="send-arrow" aria-label="Review reply" title="Review reply" disabled={busy||!!review||imageDraft.loading||!question.trim()||item.attachment.status!=='attached'} onClick={()=>void prepare('followup')}><span aria-hidden="true"/></button></div>
-  {!review&&<ImagePicker draft={imageDraft} disabled={busy||item.attachment.status!=='attached'}/>}
   {review&&<section className="thread-request" aria-label="Review thread request"><p>Send to {providerLabel(review.provider)}. Note and selection frozen by version; changes require a new review.</p>
    <p className="small muted">{selectionLabel(review.modelSettings)}. Each reply uses a fresh CLI context with only the reviewed app-kept history.</p>
    {review.cap&&<p className="small muted">Allowance for this request: {review.cap.amount.toLocaleString()} {review.cap.unit}. Reported after the turn; if unreported, the full allowance is charged conservatively. Another reply needs a new review.</p>}
@@ -158,7 +157,7 @@ function ThreadCard({item,path,version,saved,insert,memory,visible=true,showIgno
    <details><summary>Exact redacted request</summary><pre>{JSON.stringify(review.packet,null,2)}</pre></details>
    {review.required&&<label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>Switch from {providerLabel(review.from??'claude')} to {providerLabel(review.provider)}: {review.description} Confirm this first change.</label>}
    {reviewedIds&&sameImages&&<ImageConfirmation images={imageDraft.images} checked={imagesConfirmed} onChange={setImagesConfirmed}/>}
-   <button disabled={busy||!confirmed||!!reviewedIds&&(!imagesConfirmed||!sameImages)} onClick={()=>void send()}>{review.codexSkills?.length?'Send reply with reviewed skills':'Send reply'}</button><button onClick={()=>setReview(null)}>Cancel write-back</button></section>}
+   <button disabled={busy||!confirmed||!!reviewedIds&&(!imagesConfirmed||!sameImages)} onClick={()=>void send()}>{review.codexSkills?.length?'Send reply with reviewed skills':'Send reply'}</button><button onClick={()=>{imageDraft.clear();setReview(null);}}>Cancel write-back</button></section>}
   <div className="thread-actions"><button disabled={busy} onClick={()=>void act({type:t.resolvedAt?'unresolve':'resolve'})}>{t.resolvedAt?'Reopen thought':'Resolve thought'}</button><button disabled={busy} onClick={()=>void act({type:'dismiss'})}>Dismiss thread</button><button onClick={()=>setConfirmDelete(true)}>Delete thread…</button></div>
   {confirmDelete&&<DeleteConfirm busy={busy} cancel={()=>setConfirmDelete(false)} remove={()=>void act({type:'delete',confirmed:true})}/>}
  </article>;

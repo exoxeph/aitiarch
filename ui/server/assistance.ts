@@ -173,6 +173,7 @@ export class Assistance {
         provider: provider.name??'claude', model: null, createdAt: new Date().toISOString(), status: 'pending', evidence: [], dismissed: false, ...(names.length ? { skills: names } : {}) } };
     // Map the newly captured item too if disk changed after the click.
     if(this.jobs.has(frozen.id)||this.starting.has(frozen.id))throw new Error('Request ID already exists.');
+    if(manifest)this.images.markSent(manifest.images.map(image=>image.id));
     this.starting.add(frozen.id);
     const snapshot = await this.mutate(path, frozen.text, (items, text) => {
       if (items.some(i => i.id === frozen.id)) throw new Error('Request ID already exists.');
