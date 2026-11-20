@@ -89,15 +89,22 @@ try{
  const cancel=()=>review.getByRole('button',{name:'Cancel preview'}).click();
  async function startDraft(label){
   await selectQuote();
+  const holdReview=label==='Think on this'?Promise.withResolvers():null;
+  if(holdReview)await page.route('**/api/assistance/preview',async route=>{
+   await holdReview.promise;
+   await route.continue();
+  },{times:1});
   const imageSupport=page.waitForResponse(response=>response.url().endsWith('/api/chat/image-availability?surface=invoked'));
-  await page.getByRole('button',{name:label,exact:true}).click();
-  assert((await (await imageSupport).json()).available);
-  await review.evaluate((target,bytes)=>{
-   const dataTransfer=new DataTransfer();
-   dataTransfer.items.add(new File([Uint8Array.from(bytes)],'drop.png',{type:'image/png'}));
-   target.dispatchEvent(new DragEvent('drop',{dataTransfer,bubbles:true,cancelable:true}));
-  },Array.from(png));
-  await review.getByRole('img',{name:'Attached image 1'}).waitFor();
+  try{
+   await page.getByRole('button',{name:label,exact:true}).click();
+   assert((await (await imageSupport).json()).available);
+   await review.evaluate((target,bytes)=>{
+    const dataTransfer=new DataTransfer();
+    dataTransfer.items.add(new File([Uint8Array.from(bytes)],'drop.png',{type:'image/png'}));
+    target.dispatchEvent(new DragEvent('drop',{dataTransfer,bubbles:true,cancelable:true}));
+   },Array.from(png));
+   await review.getByRole('img',{name:'Attached image 1'}).waitFor();
+  }finally{holdReview?.resolve();}
  }
  for(const width of [640,1440]){
   await page.setViewportSize({width,height:900});
@@ -134,14 +141,17 @@ try{
  await send.click();
  await page.getByText('Synthetic interpretation 1.',{exact:true}).first().waitFor();
  await page.getByText('interpretation of your image, not verified',{exact:true}).first().waitFor();
- const openThread=()=>page.evaluate(async()=>{
-  const saved=await (await fetch('/api/threads?path=fixture.md')).json(),id=saved.document.items[0].id;
-  window.dispatchEvent(new CustomEvent('open-thread',{detail:{id,thought:true}}));
- });
+ const openThread=async()=>{
+  const imageSupport=page.waitForResponse(response=>response.url().endsWith('/api/chat/image-availability?surface=thread'));
+  await page.evaluate(async()=>{
+   const saved=await (await fetch('/api/threads?path=fixture.md')).json(),id=saved.document.items[0].id;
+   window.dispatchEvent(new CustomEvent('open-thread',{detail:{id,thought:true}}));
+  });
+  assert((await (await imageSupport).json()).available);
+ };
  const marginThread=page.locator('.thought-rails .thought-blob[data-generated-complete="true"]');
  await page.setViewportSize({width:640,height:900});
  await marginThread.waitFor({state:'detached'});
- const threadImageSupport=page.waitForResponse(response=>response.url().endsWith('/api/chat/image-availability?surface=thread'));
  await openThread();
  const composer=page.getByRole('textbox',{name:'Write back'});
  assert(await composer.evaluate(input=>{
@@ -151,7 +161,6 @@ try{
  }),'The image handler must preserve the default browser action for ordinary text paste.');
  const pasteThreadImage=async()=>{
   await composer.fill('What do you see?');
-  assert((await (await threadImageSupport).json()).available);
   await composer.evaluate((input,data)=>{
     const clipboardData=new DataTransfer();
     clipboardData.items.add(new File([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],'pasted.png',{type:'image/png'}));
@@ -161,6 +170,8 @@ try{
  const thread=page.locator('.thread-card');
  await pasteThreadImage();
  await checkPreview(thread,'thread',640,composer);
+ await thread.getByRole('button',{name:'Remove image 1'}).click();
+ await thread.getByRole('img',{name:'Attached image 1'}).waitFor({state:'detached'});
  await page.getByRole('button',{name:'Collapse thought conversation'}).click();
  await composer.waitFor({state:'hidden'});
  await page.setViewportSize({width:1440,height:900});

@@ -30,7 +30,9 @@ interface Draft { input: Invocation; packet?: unknown; error?: string; warnings?
 interface Running { id: string; status: string; error?: string;usage?:InvokedUsage;notice?:string }
 export function useInvocations(path: string, view: RefObject<EditorView | null>, session: RefObject<NoteSession | null>,
   saved: (snapshot: InkSnapshot) => void) {
-  const [draft, setDraft] = useState<Draft | null>(null), [jobs, setJobs] = useState<Running[]>([]), [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState<Draft | null>(null), [jobs, setJobs] = useState<Running[]>([]);
+  const [pending, setPending] = useState<'review' | 'send' | null>(null);
+  const busy = pending !== null;
   const [availableProviderLabel,setProviderLabel]=useState('Claude');
   const [imageNotice,setImageNotice]=useState(''),[imagesConfirmed,setImagesConfirmed]=useState(false);
   const isVisualize = !!draft && draft.input.question === VISUALIZE_QUESTION;
@@ -86,7 +88,7 @@ export function useInvocations(path: string, view: RefObject<EditorView | null>,
     // A revision always starts a new review of the original editor selection.
     const {imageIds:_previousImages,reviewId:_previousReview,...frozen}=input;
     input={...frozen,...(!isVisualize&&imageIds.length?{imageIds}:{})};
-    setBusy(true);
+    setPending('review');
     try {
       const availability = await api.assistance(input.renderer);
       if (!availability.available) throw new Error(availability.message ?? 'Claude is unavailable.');
@@ -94,7 +96,7 @@ export function useInvocations(path: string, view: RefObject<EditorView | null>,
       const reviewed=(packet as {review?:{id:string;provider:string}}).review;
       if (mounted.current){setDraft({ input:{...input,...(reviewed?{reviewId:reviewed.id}:{})}, packet, warnings: availability.warnings,providerLabel:savedProviderLabel(reviewed?.provider??availability.provider??'claude') });}
     } catch (e) { if (mounted.current) setDraft({ input, error: e instanceof Error ? e.message : 'Context preview failed.' }); }
-    finally { if (mounted.current) setBusy(false); }
+    finally { if (mounted.current) setPending(null); }
   };
   const begin = (requested: InvokeAction, source: SelectedSource, options?: { renderer?: Renderer }) => {
     if (draft || !view.current) return;
@@ -115,7 +117,7 @@ export function useInvocations(path: string, view: RefObject<EditorView | null>,
   const send = async () => {
     if (!draft?.packet || busy || !canSendImages) return;
     const input = {...draft.input,...(imageIds.length?{confirmImages:true}:{}),...(reviewedSkills.length?{confirmSkills:true}:{})};
-    setBusy(true);
+    setPending('send');
     try {
       // Save only the human's current draft through the existing byte-preserving
       // path; the frozen request itself is never rewritten to match that draft.
@@ -125,7 +127,7 @@ export function useInvocations(path: string, view: RefObject<EditorView | null>,
       rememberQuestion(path,input.id,input.question||'Think on this');
       merge(snapshot); setJobs(all => [...all, { id: input.id, status: 'pending' }]); imageDraft.clear();setImageNotice('');setImagesConfirmed(false);setDraft(null);
     } catch (e) { setDraft({ input:draft.input, error: e instanceof Error ? e.message : 'Invocation failed. No automatic retry.' }); }
-    finally { setBusy(false); }
+    finally { setPending(null); }
   };
   // The ask/review form lives in the margin blob of the frozen selection (Enter to ask or send, Esc to cancel). The top panel
   // only shows it as a fallback when that blob is not on screen (narrow layout), plus the job status lines.
@@ -150,7 +152,7 @@ export function useInvocations(path: string, view: RefObject<EditorView | null>,
       if(isVisualize||!files.length)return;
       e.preventDefault();
       e.stopPropagation();
-      if(!busy){setImagesConfirmed(false);void imageDraft.add(files);}
+      if(pending!=='send'){setImagesConfirmed(false);void imageDraft.add(files);}
     }}
     onDragOver={e=>{if(!isVisualize&&e.dataTransfer.types.includes('Files'))e.preventDefault();}}
     onDrop={e=>{
@@ -158,7 +160,7 @@ export function useInvocations(path: string, view: RefObject<EditorView | null>,
       if(isVisualize||!files.length)return;
       e.preventDefault();
       e.stopPropagation();
-      if(!busy){setImagesConfirmed(false);void imageDraft.add(files);}
+      if(pending!=='send'){setImagesConfirmed(false);void imageDraft.add(files);}
     }}
     onKeyDown={e => {
       if (e.key === 'Escape') { e.stopPropagation(); if(!busy&&!(draft.input.action==='ask'&&draft.input.question!==VISUALIZE_QUESTION&&draft.input.question.trim()))cancelPreview(); return; }
@@ -170,7 +172,7 @@ export function useInvocations(path: string, view: RefObject<EditorView | null>,
     {/* The dot is where the arrow from the selected text lands, as on a finished thought. The selection itself is not repeated here. */}
     <div className="thought-meta invoke-head"><span className="thought-dot" aria-hidden="true" /><strong>{draft.input.action === 'think' ? 'Think on this' : draft.input.question === VISUALIZE_QUESTION ? 'Visualize' : `Ask ${providerLabel}`}</strong></div>
     <p role="status" className="sr-only">{hasPacket ? 'Review ready. Press Enter to send, Escape to cancel.' : asking ? 'Type your question, then press Enter to review it. Escape cancels.' : ''}</p>
-    {!isVisualize&&<ComposerImages draft={imageDraft} disabled={busy}/>}
+    {!isVisualize&&<ComposerImages draft={imageDraft} disabled={pending==='send'}/>}
     {asking && <label>Question for {providerLabel}<input aria-label={`Question for ${providerLabel}`} placeholder="Ask about this selection…" maxLength={8000} autoFocus
       value={draft.input.question} onChange={e => setDraft({ input: { ...draft.input, question: e.target.value } })} /></label>}
     {imageNotice&&<p role="status" className="small muted">{imageNotice}</p>}
