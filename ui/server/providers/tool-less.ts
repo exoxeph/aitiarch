@@ -6,7 +6,7 @@ import {chatSessionInstruction,turnMessage} from '../chat/request.ts';
 import {TurnFailure,type TurnAdapter,type TurnEvent,type TurnInput} from './turn.ts';
 import {protocolRefusal} from './claude-turn.ts';
 import {redact} from './index.ts';
-import {assessToollessMetadata,cliVersion,versionCheck} from './cli-compatibility.ts';
+import {assessToollessMetadata,cliVersion,declared,versionCheck} from './cli-compatibility.ts';
 import {modelArguments} from '../../shared/model-settings.ts';
 import type {ModelEffort} from '../../shared/setup.ts';
 import type {ModelCatalog} from '../../shared/models.ts';
@@ -87,7 +87,7 @@ async function verifyCapabilities(config:CliTurnConfig,cwd:string,env:NodeJS.Pro
  const help=await capabilityOutput(config,cwd,env,signal,'help');
  const assessed=assessToollessMetadata(config.id,version,help);if(!assessed.available)throw new TurnFailure('unsupported_cli','unavailable',assessed.reason!);
  if(config.id==='codex'&&config.selection?.model!=null&&!help.split(/\r?\n/).some(line=>/^\s*(?:-m,\s*)?--model(?=[\s=,]|$)/.test(line)))throw new TurnFailure('unsupported_cli','unavailable','Codex help does not declare --model. Use Default.');
- if(images&&!help.split(/\r?\n/).some(line=>/^\s*(?:-i,\s*)?--image(?=[\s=,]|$)/.test(line)))throw new TurnFailure('unsupported_cli','unavailable','Codex help does not declare --image.');
+ if(images&&!declared(help,'--image'))throw new TurnFailure('unsupported_cli','unavailable','Codex help does not declare --image.');
  verified.set(key,found!); // Success only, in memory; binary changes invalidate. Never cache runtime isolation.
  return found!;
 }

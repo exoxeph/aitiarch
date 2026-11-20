@@ -28,7 +28,7 @@ function codexModel(row:unknown):CatalogModel {
   return option.reasoningEffort;
  });
  const modalities=row.inputModalities;
- const imageInput=Array.isArray(modalities)&&modalities.every(safeName)?modalities.includes('image'):undefined;
+ const imageInput=Array.isArray(modalities)&&modalities.length&&modalities.every(safeName)?modalities.includes('image'):undefined;
  return {id:row.model,name:row.displayName,default:row.isDefault,efforts,...(imageInput===undefined?{}:{imageInput})};
 }
 function claudeModels(rows:unknown):CatalogModel[] {

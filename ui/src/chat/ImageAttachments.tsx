@@ -55,7 +55,6 @@ export function useChatImages(settings:unknown,showNotice:(text:string)=>void,su
  async function add(files:readonly File[]){
   if(!enabled||!files.length||staging.current)return;
   if(!support.available){showNotice(imageSupportText(support));return;}
-  if(support.status==='untested model'||support.status==='untested version')showNotice(imageSupportText(support));
   staging.current=true;
   const generation=epoch.current;
   setLoading(true);

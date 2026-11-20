@@ -98,7 +98,7 @@ export class ChatRuntime {
   }
   const version=snapshot?.providerVersions?.[provider];
   if(provider==='claude')return imageDeliveryStatus(provider,version,model,snapshot?.claudeRoleImageInput?.('normal-chat'),await claudeStructuredImageInput(this.provider,version));
-  return imageDeliveryStatus(provider,version,model,snapshot?.codexChatImageInput);
+  return imageDeliveryStatus(provider,version,model,snapshot?.codexChatImageInput,snapshot?.codexImageFlag);
  }
  async imageAvailability():Promise<ImageAvailability>{
   const snapshot=await this.normal?.selection(),selected=snapshot?.resolveRole('normal-chat');

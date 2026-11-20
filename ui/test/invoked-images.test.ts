@@ -28,7 +28,7 @@ async function fixture(id:'claude'|'codex',action:'think'|'ask',mode:'invalid'|'
  await writeFile(path.join(root,'fixture.md'),note);
  const images=new ImageStore(root),staged=await images.stage(png);
  const setup=defaultMachineSetup();
- const model=id==='claude'?'claude-opus-4-8[1m]':'gpt-6.2-sol';
+ const model=id==='claude'?'claude-opus-4-8[1m]':'synthetic-unlisted';
  setup.roles.invoked=id;
  setup.providers[id].enabled=true;
  setup.providers[id].model=model;
@@ -45,7 +45,7 @@ async function fixture(id:'claude'|'codex',action:'think'|'ask',mode:'invalid'|'
    if(mode==='refusal')yield {type:'refusal',code:'refusal'};
    yield {type:'complete',answer:JSON.stringify(result(imageInput.approved.manifest))};
   }};
- const descriptor=descriptorFromAdapter(adapter,{detect:async()=>({available:true,reason:null,version:id==='claude'?'2.1.205':'0.170.0'}),
+ const descriptor=descriptorFromAdapter(adapter,{detect:async()=>({available:true,reason:null,version:id==='claude'?'2.1.205':'0.170.0',codexImageFlag:id==='codex'}),
   bridges:{invoked:true},...(id==='codex'?{invokedBridge:(options:Parameters<InvokedBridgeFactory>[0])=>createInvokedCodexBridge({...options,adapter,checkAvailability:ready})}:{})});
  const registry=new ProviderRegistry([descriptor]);
  const provider:Provider=mode==='cli'&&id==='claude'?createProvider({...cli,provider:id,contract:'claude-canary-2.1.205'}):{name:'claude',checkAvailability:ready,invoke:vi.fn(async(request:Request,options?:InvokeOptions)=>{
@@ -140,7 +140,7 @@ it.each([['claude','think'],['claude','ask'],['codex','think'],['codex','ask']] 
  if(id==='codex'){
   expect(argv.slice(0,CODEX_FLAGS.length)).toEqual(CODEX_FLAGS);
   expect(argv).toContain('--image');
-  expect(argv).toContain('gpt-6.2-sol');
+  expect(argv).toContain('synthetic-unlisted');
  }else{
   expect(argv[argv.indexOf('--input-format')+1]).toBe('stream-json');
   expect(argv[argv.indexOf('--tools')+1]).toBe('');

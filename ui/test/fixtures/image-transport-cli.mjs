@@ -10,7 +10,7 @@ if(provider==='catalog'){
   const respond=result=>console.log(JSON.stringify({id,result}));
   if(method==='initialize')respond({userAgent:'fake',platformFamily:'windows',platformOs:'windows'});
   else if(method==='model/list'){
-   const data=Object.entries({vision:['text','image'],'text-only':['text'],unknown:undefined}).map(([model,inputModalities])=>
+   const data=Object.entries({vision:['text','image'],'text-only':['text'],unknown:undefined,empty:[]}).map(([model,inputModalities])=>
     ({id:model,model,displayName:model,hidden:false,isDefault:false,supportedReasoningEfforts:[],inputModalities}));
    respond({data,nextCursor:null});
   }else if(method!=='initialized')process.exit(92);
@@ -21,7 +21,7 @@ const invoked=args[0]==='record-invoked';
 const record=invoked||args[0]==='record'?args[1]:null;
 const argv=record?args.slice(2):args;
 if(record&&argv.includes('--version')){
- console.log(provider==='claude'?'2.1.205 (Claude Code)':invoked?'codex-cli 0.170.0':'codex-cli 0.167.0');
+ console.log(provider==='claude'?'2.1.205 (Claude Code)':'codex-cli 0.170.0');
  process.exit(0);
 }
 if(record&&argv.includes('--help')){

@@ -120,7 +120,7 @@ it('adds only the image input arguments at the production process boundary',asyn
  await compare(spawnToolless(codex,'isolated',{cwd},undefined,[privateCopy]),[...codexArgs,'--image',privateCopy,'-']);
 });
 
-it.each([['claude','synthetic-vision'],['claude',null],['codex','synthetic-vision']] as const)('delivers a confirmed manifest through the production %s driver with model %s',async(provider,model)=>{
+it.each([['claude','synthetic-vision'],['claude',null],['codex','synthetic-vision'],['codex',null]] as const)('delivers a confirmed manifest through the production %s driver with model %s',async(provider,model)=>{
  const config=await realpath(process.env.AITIARCH_CONFIG_DIR!);
  const root=path.join(await mkdtemp(path.join(config,'project-')),'.aitiarch');
  expect(await resolveProjectStorage(root,{create:true})).toMatchObject({ok:true});
@@ -136,7 +136,7 @@ it.each([['claude','synthetic-vision'],['claude',null],['codex','synthetic-visio
  const reviewedPrompt=prepareRequest(request,review).instruction;
  expect(reviewedPrompt).toContain('<claims>'+JSON.stringify(review.images.map(({id,sha256})=>({kind:'image',id,sha256,sendId:review.sendId,provider:review.provider,model:review.model})))+'</claims>');
  expect(reviewedPrompt.endsWith(CHAT_HARD_RULES)).toBe(true);
- const version=provider==='claude'?'2.1.205':'0.167.0',images={approved,storage,version};
+ const version=provider==='claude'?'2.1.205':'0.170.0',images={approved,storage,version};
  if(provider==='claude'){
   const adapter=createProvider({...cli,provider,contract:'claude-canary-2.1.205'});
   await adapter.invoke(request,{onTextDelta:()=>{}});
@@ -192,13 +192,17 @@ it('does not enable the image transport for an unverified executable',async()=>{
 });
 
 it('gates image delivery by the probed versions and the Codex catalog modality',()=>{
- expect(imageDeliveryStatus('codex','0.170.0','gpt-6.2-sol')).toMatchObject({available:true,status:'verified'});
- expect(imageDeliveryStatus('codex','0.171.0','gpt-6.2-sol')).toMatchObject({available:true,status:'untested version'});
- expect(imageDeliveryStatus('codex','0.171.0','another-model',true)).toMatchObject({available:true,status:'untested model'});
- expect(imageDeliveryStatus('codex','0.169.0','another-model',true)).toMatchObject({available:false,reason:expect.stringContaining('0.170.0')});
+ expect(imageDeliveryStatus('codex','0.170.0','gpt-6.2-sol',true,true)).toMatchObject({available:true,status:'verified'});
+ expect(imageDeliveryStatus('codex','0.170.0','gpt-6.2-sol',undefined,true)).toMatchObject({available:true,status:'untested combination'});
+ expect(imageDeliveryStatus('codex','0.171.0','gpt-6.2-sol',undefined,true)).toMatchObject({available:true,status:'untested combination'});
+ expect(imageDeliveryStatus('codex','0.171.0','another-model',true,true)).toMatchObject({available:true,status:'untested combination'});
+ expect(imageDeliveryStatus('codex','0.169.0','another-model',true,true)).toMatchObject({available:false,reason:expect.stringContaining('0.170.0')});
  expect(imageDeliveryStatus('codex','bad','another-model',true).available).toBe(false);
- expect(imageDeliveryStatus('codex','0.170.0','another-model')).toMatchObject({available:false,reason:'image delivery not verified for this model'});
- expect(imageDeliveryStatus('codex','0.171.0','gpt-6.2-sol',false)).toMatchObject({available:false,status:'unsupported'});
+ for(const model of ['another-model',null]){
+  expect(imageDeliveryStatus('codex','0.170.0',model,undefined,true)).toMatchObject({available:true,status:'untested combination'});
+  expect(imageDeliveryStatus('codex','0.171.0',model,false,true)).toMatchObject({available:false,status:'unsupported'});
+ }
+ expect(imageDeliveryStatus('codex','0.171.0','another-model',true,false)).toMatchObject({available:false,reason:expect.stringContaining('--image')});
  expect(imageDeliveryStatus('kiro','3.3.0','other')).toMatchObject({available:false,status:'unsupported'});
 });
 
@@ -221,7 +225,7 @@ it('renders a loading thumbnail, an enlargement control, and an accessible remov
 it('reads Codex inputModalities and captures the selected model capability for chat',async()=>{
  const catalog=await readCatalog({id:'codex',path:process.execPath,version:'0.170.0',isolation:'metadata-compatible'},{prefixArgs:[fixture,'catalog']});
  expect(catalog.source).toBe('cli');
- expect(catalog.models.map(({id,imageInput})=>[id,imageInput])).toEqual([['vision',true],['text-only',false],['unknown',undefined]]);
+ expect(catalog.models.map(({id,imageInput})=>[id,imageInput])).toEqual([['vision',true],['text-only',false],['unknown',undefined],['empty',undefined]]);
  expect(catalog.models[2]).not.toHaveProperty('imageInput');
  const config=await mkdtemp(path.join(process.env.AITIARCH_CONFIG_DIR!,'modality-')),setup=defaultMachineSetup();
  setup.providers.codex.enabled=true;
@@ -232,8 +236,12 @@ it('reads Codex inputModalities and captures the selected model capability for c
  const registry=new ProviderRegistry([descriptorFromAdapter(adapter,{detect:async()=>({available:true,reason:null,version:'0.170.0'})})]);
  const snapshot=await registry.snapshot(config,undefined,()=>catalog);
  expect(snapshot.codexChatImageInput).toBe(true);
- const status=imageDeliveryStatus('codex',snapshot.providerVersions?.codex,'vision',snapshot.codexChatImageInput);
- expect(imageSupportText(status)).toMatch(/^Untested model\. The Codex catalog declares image input\./);
+ const status=imageDeliveryStatus('codex',snapshot.providerVersions?.codex,'vision',snapshot.codexChatImageInput,true);
+ expect(imageSupportText(status)).toMatch(/^Untested combination\. Codex/);
+ setup.providers.codex.model=null;
+ await saveMachineSetup(config,setup);
+ const defaultSnapshot=await registry.snapshot(config,undefined,()=>({...catalog,models:catalog.models.map(row=>({...row,default:row.id==='text-only'}))}));
+ expect(defaultSnapshot.codexChatImageInput).toBe(false);
  expect(imageSupportText(imageDeliveryStatus('kiro','3.3.0',null))).toMatch(/^Unsupported\. Kiro/);
  expect(imageSupportText(imageDeliveryStatus('claude','2.1.205','claude-opus-4-8[1m]',undefined,true))).toMatch(/^Verified\. Claude/);
  expect(imageSupportText(imageDeliveryStatus('claude','2.1.205','other',undefined,true))).toMatch(/^Untested combination\. Claude/);

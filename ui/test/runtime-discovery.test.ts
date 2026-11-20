@@ -7,6 +7,7 @@ import {createHost} from '../server/host.ts';
 import {createSecurity} from '../server/security.ts';
 import type {Registry} from '../server/registry.ts';
 import {readServerIdentity} from '../server/launch.ts';
+import {roleRouting} from '../server/providers/routing.ts';
 
 function options():DoctorOptions{
  return {configDir:process.env.AITIARCH_CONFIG_DIR!,env:{PATH:'/older:/newer'},platform:'linux',nodeVersion:'24.1.0',nodeRange:'>=24',
@@ -28,6 +29,15 @@ describe('server startup CLI selection',()=>{
  it('pins the explicit --codex instead of the higher discovered version',async()=>{
   const r=await runtime({...options(),overrides:{codex:'/older/codex'}});
   expect(r.commands.codex).toBe('/older/codex');expect(r.providers[1].version).toBe('0.167.0');
+ });
+ it.each([true,false])('passes declared Codex image support (%s) from CLI help to the runtime snapshot',async(hasImageFlag)=>{
+  const o=options(),original=o.runner!;
+  o.runner=async(f,args,meta)=>f.endsWith('/codex')?(args[0]==='--version'?'codex-cli 0.170.0':codexHelp.replace(/^.*--image.*$/gm,'')+(hasImageFlag?'\n  -i, --image <FILE>':'')):original(f,args,meta);
+  const selected=await runtime({...o,ids:['codex']});
+  const routing=roleRouting({dir:o.configDir,adapters:selected.adapters,checks:selected.availabilityChecks,legacyAnswerer:()=> 'codex'});
+  const snapshot=await routing();
+  expect(snapshot.resolveRole('normal-chat')).toMatchObject({id:'codex'});
+  expect(snapshot.codexImageFlag).toBe(hasImageFlag);
  });
  it('leaves an incompatible explicit path off with its reason and never probes another Codex',async()=>{
   const o=options(),calls:string[]=[],original=o.runner!;o.overrides={codex:'/older/codex'};

@@ -32,15 +32,11 @@ export function imageDeliveryStatus(provider:FixtureInput['provider']|'kiro',ver
  }
  if(!version||!versionParts(version)||compareVersions(version,CODEX_IMAGE_BASELINE)<0)
   return {available:false,status:'not verified yet',reason:`Codex image delivery requires CLI ${CODEX_IMAGE_BASELINE} or newer.`};
- if(!model)return {available:false,status:'not verified yet',reason:'Choose a specific Codex model to attach images.'};
+ if(!structuredInput)return {available:false,status:'not verified yet',reason:'Codex help does not declare --image.'};
  if(imageInput===false)return {available:false,status:'unsupported',reason:'The Codex catalog says this model does not accept image input.'};
- if(model!==CODEX_PROBED_MODEL){
-  if(imageInput!==true)return {available:false,status:'not verified yet',reason:'image delivery not verified for this model'};
-  return {available:true,status:'untested model',reason:'The Codex catalog declares image input. This model has not been probed with Aitiarch.'};
- }
- if(version!==CODEX_IMAGE_BASELINE)
-  return {available:true,status:'untested version',reason:`Codex image delivery was tested with CLI ${CODEX_IMAGE_BASELINE}. This CLI reports ${version}.`};
- return {available:true,status:'verified',reason:'Codex delivered the image and passed the claims check.'};
+ if(imageInput===true&&version===CODEX_IMAGE_BASELINE&&model===CODEX_PROBED_MODEL)
+  return {available:true,status:'verified',reason:'Codex delivered the image and passed the claims check.'};
+ return {available:true,status:'untested combination',reason:`Codex image delivery has not been tested with CLI ${version} and ${model??'the CLI default model'}.`};
 }
 
 export async function claudeStructuredImageInput(provider:Provider|null|undefined,version:string|undefined){
@@ -51,7 +47,7 @@ export async function claudeStructuredImageInput(provider:Provider|null|undefine
 
 export function reviewedImageBuffers(provider:FixtureInput['provider'],model:string|null|undefined,approved:FixtureInput['approved']){
  const fail=()=>Error('Confirmed image bytes or model no longer match the reviewed send.');
- if((provider==='codex'&&!model)||approved.manifest.provider!==provider||approved.manifest.model!==(model??null)||
+ if(approved.manifest.provider!==provider||approved.manifest.model!==(model??null)||
     !approved.images.length||approved.images.length>IMAGE_SEND_MAX_COUNT||approved.images.length!==approved.manifest.images.length)throw fail();
  const buffers=approved.images.map((image,index)=>{
   const expected=approved.manifest.images[index];

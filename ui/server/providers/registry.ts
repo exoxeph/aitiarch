@@ -15,7 +15,7 @@ import type {ModelEffort} from '../../shared/setup.ts';
 import {versionCheck,versionParts,type CliNotice} from './cli-compatibility.ts';
 export type InvokedBridgeFactory=(options:Pick<Parameters<typeof createInvokedCodexBridge>[0],'cap'|'onTurn'|'beforeTurn'|'selection'>)=>Provider;
 
-export interface Detection {available:boolean;reason:string|null;version?:string;notices?:CliNotice[]}
+export interface Detection {available:boolean;reason:string|null;version?:string;notices?:CliNotice[];codexImageFlag?:boolean}
 export interface ProviderDescriptor {
  readonly selection?:Readonly<ModelEffort>;
  readonly id:SetupProvider;readonly label:string;readonly safetyLabel:SafetyLabel;
@@ -60,6 +60,7 @@ export interface RequestSettingsSnapshot {
  readonly settings:MachineSetup;
  readonly providerVersions?:Readonly<Partial<Record<SetupProvider,string>>>;
  readonly codexChatImageInput?:boolean;
+ readonly codexImageFlag?:boolean;
  codexRoleImageInput?(role:SetupRole):boolean|undefined;
  claudeRoleImageInput?(role:SetupRole):boolean|undefined;
  resolveRole(role:SetupRole):RoleResolution;
@@ -186,9 +187,11 @@ export class ProviderRegistry {
   const providerKey=(settings:MachineSetup,id:SetupProvider)=>versionKey(createHash('sha256').update(JSON.stringify(
    settings.councilParticipants===undefined?settings.providers[id]:{provider:settings.providers[id],participants:settings.councilParticipants})).digest('hex'),id);
   const codexCatalog=catalogFor?.('codex');
-  const codexImageInputs=new Map(codexCatalog?.source==='cli'?codexCatalog.models.map(entry=>[entry.id,entry.imageInput]):[]);
+  const codexModels=codexCatalog?.source==='cli'?codexCatalog.models:[];
+  const codexImageInputs=new Map<string|null,boolean|undefined>(codexModels.map(entry=>[entry.id,entry.imageInput]));
+  codexImageInputs.set(null,codexModels.find(entry=>entry.default)?.imageInput);
   const codexRoleImageInput=(role:SetupRole)=>frozen.roles[role]==='codex'?
-   codexImageInputs.get(modelSelection(frozen,role,'codex').model??''):undefined;
+   codexImageInputs.get(modelSelection(frozen,role,'codex').model):undefined;
   const claudeCatalog=catalogFor?.('claude');
   const claudeModels=claudeCatalog?.source==='cli'?structuredClone(claudeCatalog.models):[];
   const claudeRoleImageInput=(role:SetupRole)=>{
@@ -196,7 +199,7 @@ export class ProviderRegistry {
    const model=modelSelection(frozen,role,'claude').model;
    return claudeModels.find(row=>model===null?row.default:row.id===model||row.aliases?.includes(model))?.imageInput;
   };
-  return Object.freeze({settings:frozen,providerVersions,codexChatImageInput:codexRoleImageInput('normal-chat'),codexRoleImageInput,claudeRoleImageInput,skillModelNotice,investigateModelNotice,resolveRole:resolve,resolveParticipant:(id:SetupProvider)=>frozen.councilParticipants&&!frozen.councilParticipants.includes(id)
+  return Object.freeze({settings:frozen,providerVersions,codexImageFlag:states.get('codex')?.codexImageFlag,codexChatImageInput:codexRoleImageInput('normal-chat'),codexRoleImageInput,claudeRoleImageInput,skillModelNotice,investigateModelNotice,resolveRole:resolve,resolveParticipant:(id:SetupProvider)=>frozen.councilParticipants&&!frozen.councilParticipants.includes(id)
    ? unavailable('council',id,'role-unavailable','This provider is not selected in AI settings → Setup → Council participants.')
    : resolve('council',{...frozen,roles:{...frozen.roles,council:id}}),council,
    contextKey:(role:SetupRole)=>contextKey(frozen,role,investigateRequestedKey,fault),

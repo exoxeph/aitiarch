@@ -17,7 +17,8 @@ export async function selectRuntimeProviders(options:CliSelectionOptions){
     try{await verifyKiroProviderHome(path.join((options.env??process.env).LOCALAPPDATA??path.join(os.homedir(),'.local','share'),'Aitiarch','providers','kiro-temp'));}
     catch{return {available:false,path:current.path,version:current.version??undefined,reason:'Kiro app-owned provider home cannot be created safely. Check its folder permissions; no other provider was tried.'};}
    }
-   return {available:current.isolation==='metadata-compatible',path:current.path,version:current.version??undefined,notices:current.notices,reason:current.reason};
+   return {available:current.isolation==='metadata-compatible',path:current.path,version:current.version??undefined,notices:current.notices,reason:current.reason,
+    ...(current.id==='codex'?{codexImageFlag:current.codexImageFlag}: {})};
   }}));
  return {providers,commands,adapters:selectedCouncilAdapters(providers),availabilityChecks};
 }

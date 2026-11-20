@@ -29,14 +29,14 @@ it.each(['claude','codex'] as const)('requires independent consent for each %s f
  s.document.items.push({id:'t1',kind:'answer',body:'Synthetic initial answer.',anchor,originalAnchor:anchor,attachment:{status:'attached',from:0,to:quote.length},
   generation:{requestId:'t1',action:'think',provider:'claude',model:null,createdAt:new Date().toISOString(),status:'complete',evidence:[],dismissed:false}});
  await ink.write(file,s.document,null);
- const model=id==='claude'?'claude-opus-4-8[1m]':'gpt-6.2-sol',version=id==='claude'?'2.1.205':'0.170.0';
+ const model=id==='claude'?'claude-opus-4-8[1m]':'synthetic-unlisted',version=id==='claude'?'2.1.205':'0.170.0';
  const ready=async()=>({available:true as const,version,structuredInput:true as const});
  const result=vi.fn((m:ConfirmedImageSend)=>({answer:'Synthetic image interpretation.',claims:[
   {kind:'image',id:staged.id,sha256:m.images[0].sha256,sendId:m.sendId,provider:id,model}
  ]}));
  const adapter:TurnAdapter={id,label:id,safetyLabel:id==='claude'?'fenced':'contained',async *startTurn(){throw Error('Unexpected text-only turn.');},
   async *startImageTurn(_input,_signal,delivery){expect(delivery.approved.images[0].bytes).toEqual(png);yield {type:'complete',answer:JSON.stringify(result(delivery.approved.manifest))};}};
- const descriptor=descriptorFromAdapter(adapter,{detect:async()=>({available:true,reason:null,version}),bridges:{'thread-reply':true},...(id==='codex'?{
+ const descriptor=descriptorFromAdapter(adapter,{detect:async()=>({available:true,reason:null,version,codexImageFlag:id==='codex'}),bridges:{'thread-reply':true},...(id==='codex'?{
   threadReplyBridge:options=>createInvokedCodexBridge({...options,adapter,checkAvailability:ready})
  }:{})});
  const registry=new ProviderRegistry([descriptor]),setup=defaultMachineSetup();

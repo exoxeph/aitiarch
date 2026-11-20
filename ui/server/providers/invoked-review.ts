@@ -36,7 +36,7 @@ export class ProviderReviews {
    ?{available:false,status:'unsupported' as const,reason:'Codex Skill diagrams use reviewed text only.'}
    :provider.id==='claude'
     ?imageDeliveryStatus(provider.id,version,model,snapshot.claudeRoleImageInput?.(this.role),await claudeStructuredImageInput(this.legacy,version))
-    :imageDeliveryStatus(provider.id,version,model,snapshot.codexRoleImageInput?.(this.role)),
+    :imageDeliveryStatus(provider.id,version,model,snapshot.codexRoleImageInput?.(this.role),snapshot.codexImageFlag),
    contextKey:snapshot.contextKey(this.role),currentContextKey:snapshot.currentContextKey,
    modelNotice:this.role==='skill-diagram'?snapshot.skillModelNotice:undefined};
  }

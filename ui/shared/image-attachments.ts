@@ -30,6 +30,6 @@ export interface ReviewedImageManifest extends ConfirmedImageSend {
 
 export interface ImageAvailability {
  available:boolean;
- status:'verified'|'untested combination'|'untested model'|'untested version'|'not verified yet'|'unsupported'|'synthetic';
+ status:'verified'|'untested combination'|'not verified yet'|'unsupported'|'synthetic';
  reason:string;
 }
