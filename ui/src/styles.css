@@ -918,9 +918,18 @@ input.chat-ctl { background: var(--paper); cursor: text; }
 .chat-review-est { color: var(--muted); }
 /* The file input is opened by the "Attach images" button. A generic input rule was un-hiding it inside Think and Ask drafts (39px of empty box), making the draft too tall for its place in the margin. */
 .chat-image-picker > input[type="file"][hidden] { display: none !important; }
-.chat-image-list { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; list-style: none; }
-.chat-image-list li { display: grid; grid-template-columns: auto auto; align-items: center; gap: 4px; font-size: var(--text-meta); color: var(--muted); }
-.chat-image-list img { grid-column: 1 / -1; object-fit: contain; background: var(--paper); border-radius: 4px; }
+.composer-images { flex: 1 1 100%; min-width: 0; }
+.chat-image-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; padding: 0; list-style: none; }
+.chat-image-list li { position: relative; display: grid; align-items: center; font-size: var(--text-meta); color: var(--muted); }
+.chat-image-list .chat-image-enlarge { display: block; padding: 0; border: 1px solid var(--control-border); border-radius: var(--radius-small); background: var(--paper); cursor: zoom-in; }
+.chat-image-enlarge img { display: block; object-fit: contain; border-radius: inherit; }
+.chat-image-list .chat-image-remove { position: absolute; top: 2px; right: 2px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; line-height: 1; border: 1px solid var(--control-border); border-radius: 50%; color: var(--ink-text); background: var(--paper); cursor: pointer; }
+.chat-image-list .chat-image-loading { min-height: 48px; padding: 0 8px; border: 1px dashed var(--control-border); border-radius: var(--radius-small); }
+.chat-image-info { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.chat-image-dialog { position: fixed; inset: 0; box-sizing: border-box; width: max-content; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); padding: 36px 12px 12px; border: 1px solid var(--control-border); border-radius: var(--radius-card); background: var(--paper-2); color: var(--ink-text); }
+.chat-image-dialog::backdrop { background: rgb(0 0 0 / 72%); }
+.chat-image-dialog img { display: block; max-width: 100%; max-height: calc(100dvh - 88px); object-fit: contain; }
+.chat-image-dialog button { position: absolute; top: 4px; right: 6px; min-width: 26px; min-height: 26px; cursor: pointer; }
 .chat-image-confirm { min-inline-size: 0; margin: 10px 0; border: 1px solid var(--accent-soft); border-radius: var(--radius-card); }
 .chat-image-confirm p { margin: 6px 0; }
 /* A blob can be moved: a quiet grip appears on hover or focus, and a blob being carried lifts above the rest. */

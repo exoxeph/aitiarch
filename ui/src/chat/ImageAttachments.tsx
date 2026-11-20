@@ -25,6 +25,7 @@ function discard(id:string){void removeChatImage(id).catch(()=>{});}
 export function useChatImages(settings:unknown,showNotice:(text:string)=>void,surface?:ImageSurface,enabled=true){
  const [support,setSupport]=useState<ImageSupport>({available:false,reason:'Checking image delivery…'});
  const [images,setImages]=useState<ImagePreview[]>([]),[loading,setLoading]=useState(false);
+ const [dismissed,setDismissed]=useState<string>();
  const current=useRef<ImagePreview[]>([]),alive=useRef(true),staging=useRef(false);
  const epoch=useRef(0);
  function clear(){
@@ -83,7 +84,8 @@ export function useChatImages(settings:unknown,showNotice:(text:string)=>void,su
   current.current=current.current.filter(item=>item.id!==id);
   setImages(current.current);
  }
- return {images,support,loading,add,remove,clear};
+ const info=support.status==='untested combination'&&support.reason!==dismissed?support.reason:undefined;
+ return {images,support,loading,add,remove,clear,info,dismissInfo:()=>setDismissed(support.reason)};
 }
 
 export function ImagePicker({draft,disabled}:{draft:ReturnType<typeof useChatImages>;disabled:boolean}){
@@ -99,20 +101,45 @@ export function ImagePicker({draft,disabled}:{draft:ReturnType<typeof useChatIma
  </div>;
 }
 
-export function ImageThumbnails({images,onRemove}:{images:readonly ImagePreview[];onRemove?:(id:string)=>void}){
- return <ul className="chat-image-list" aria-label="Attached images">{images.map((image,index)=>
-  <li key={image.id}>
-   <img src={image.src} alt={`Attached image ${index+1}`} width={64} height={48}/>
-   <span>{image.width} × {image.height}</span>
-   {onRemove&&<button type="button" className="ghost" aria-label={`Remove image ${index+1}`} onClick={()=>onRemove(image.id)}>×</button>}
-  </li>
- )}</ul>;
+export function ComposerImages({draft,disabled}:{draft:ReturnType<typeof useChatImages>;disabled:boolean}){
+ if(!draft.images.length&&!draft.loading)return null;
+ return <div className="composer-images">
+  <ImageThumbnails images={draft.images} loading={draft.loading} onRemove={disabled?undefined:draft.remove}/>
+  {draft.info&&<div className="chat-image-info small muted" role="status">
+   <span>{draft.info}</span>
+   <button type="button" aria-label="Dismiss image delivery notice" onClick={draft.dismissInfo}>×</button>
+  </div>}
+ </div>;
 }
 
-export function ImageConfirmation({images,checked,onChange}:{images:readonly ImagePreview[];checked:boolean;onChange:(checked:boolean)=>void}){
+export function ImageThumbnails({images,onRemove,loading=false}:{images:readonly ImagePreview[];onRemove?:(id:string)=>void;loading?:boolean}){
+ const dialog=useRef<HTMLDialogElement>(null);
+ const [view,setView]=useState<{image:ImagePreview;index:number}|null>(null);
+ useEffect(()=>{if(view&&!dialog.current?.open)dialog.current?.showModal();},[view]);
+ return <>
+  <ul className="chat-image-list" aria-label="Attached images">{images.map((image,index)=>
+   <li key={image.id}>
+    <button type="button" className="chat-image-enlarge" aria-label={`Enlarge image ${index+1}`} onClick={()=>setView({image,index})}>
+     <img src={image.src} alt={`Attached image ${index+1}`} width={64} height={48}/>
+    </button>
+    {onRemove&&<button type="button" className="chat-image-remove" aria-label={`Remove image ${index+1}`} onClick={()=>onRemove(image.id)}>×</button>}
+   </li>
+  )}
+  {loading&&<li className="chat-image-loading"><span role="status">Preparing image…</span></li>}
+  </ul>
+  <dialog ref={dialog} className="chat-image-dialog" aria-label="Image preview" onClose={()=>setView(null)} onKeyDown={event=>event.stopPropagation()}>
+   {view&&<>
+    <button type="button" autoFocus aria-label="Close image preview" onClick={()=>dialog.current?.close()}>×</button>
+    <img src={view.image.src} alt={`Attached image ${view.index+1}`}/>
+   </>}
+  </dialog>
+ </>;
+}
+
+export function ImageConfirmation({images,checked,onChange,showPreviews=true}:{images:readonly ImagePreview[];checked:boolean;onChange:(checked:boolean)=>void;showPreviews?:boolean}){
  return <fieldset className="chat-image-confirm">
   <legend>Images for this send</legend>
-  <ImageThumbnails images={images}/>
+  {showPreviews&&<ImageThumbnails images={images}/>}
   <p>{IMAGE_WARNING}</p>
   <p className="small muted">Image token cost is unknown before sending.</p>
   <label><input type="checkbox" checked={checked} onChange={event=>onChange(event.target.checked)}/> Confirm sending these images</label>

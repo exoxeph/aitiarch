@@ -32,12 +32,13 @@ setup.roles['thread-reply']='claude';
 setup.setupSeen=true;
 await saveMachineSetup(config,setup);
 const adapter={id:'claude',label:'Claude',safetyLabel:'fenced',async *startTurn(){throw Error('Unexpected generic turn.');}};
-const registry=new ProviderRegistry([descriptorFromAdapter(adapter,{bridges:{invoked:true,'thread-reply':true},detect:async()=>({available:true,version:'2.1.205',reason:null})})]);
+const version='2.1.206';
+const registry=new ProviderRegistry([descriptorFromAdapter(adapter,{bridges:{invoked:true,'thread-reply':true},detect:async()=>({available:true,version,reason:null})})]);
 const store=await Store.open(root),watcher=new NoteWatcher(store),calls=[];
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==','base64');
 const app=createApp({store,watcher,distDir:path.join(repo,'ui','dist'),
  council:{adapters:[adapter],routing:()=>registry.snapshot(config),index:await SessionIndex.open(path.join(config,'sessions'))},
- provider:{name:'claude',checkAvailability:async()=>({available:true}),async invoke(request,{imageInput}){
+ provider:{name:'claude',checkAvailability:async()=>({available:true,version,structuredInput:true}),async invoke(request,{imageInput}){
   const {manifest,images}=imageInput.approved;
   assert.deepEqual(images.map(i=>[i.width,i.height]),[[1,1]]);
   assert.equal(request.selection,quote);
@@ -55,7 +56,7 @@ try{
  page.setDefaultTimeout(8000);
  await page.goto(url);
  await page.waitForSelector('.cm-editor');
- await page.waitForFunction(q=>{
+ const selectQuote=()=>page.waitForFunction(q=>{
   const entry=window.__aitiarch?.['fixture.md'];
   if(!entry)return false;
   const {view}=entry,from=view.state.doc.toString().indexOf(q),r=view.state.selection.main;
@@ -63,14 +64,54 @@ try{
   if(!view.hasFocus){view.focus();return false;}
   return true;
  },quote);
- await page.getByRole('button',{name:'Think on this',exact:true}).click();
  const review=page.locator('.invocation-review'),attach=review.getByRole('button',{name:'Attach images'});
- await review.getByRole('button',{name:'Send to Claude',exact:true}).waitFor();
- await page.waitForFunction(()=>[...document.querySelectorAll('.invocation-review button')].some(b=>b.textContent==='Attach images'&&!b.disabled));
- const chooser=page.waitForEvent('filechooser');
- await attach.click();
- await (await chooser).setFiles({name:'fixture.png',mimeType:'image/png',buffer:png});
- await review.getByRole('img',{name:'Attached image 1'}).waitFor();
+ async function checkPreview(surface,name,width,input){
+   const thumbnail=surface.getByRole('button',{name:'Enlarge image 1'});
+   const preview=page.getByRole('dialog',{name:'Image preview'});
+   await thumbnail.waitFor();
+   if(input){
+    await page.waitForFunction(label=>{
+     const text=document.querySelector(`input[aria-label="${label}"]`);
+     const button=text?.closest('.invocation-review, .thread-card')?.querySelector('.chat-image-enlarge');
+     if(!button?.getClientRects().length||!text?.getClientRects().length)return false;
+     return button.getBoundingClientRect().bottom<=text.getBoundingClientRect().top;
+    },await input.getAttribute('aria-label'));
+   }
+   await thumbnail.click();
+   await preview.waitFor();
+   const dialog=await preview.boundingBox();
+   assert(dialog&&dialog.x>=0&&dialog.x+dialog.width<=width);
+   await page.screenshot({path:path.join(output,`${name}-image-preview-${width}.png`)});
+   await page.keyboard.press('Escape');
+   await preview.waitFor({state:'hidden'});
+   assert(await thumbnail.evaluate(button=>button===document.activeElement));
+ }
+ const cancel=()=>review.getByRole('button',{name:'Cancel preview'}).click();
+ async function startDraft(label){
+  await selectQuote();
+  await page.getByRole('button',{name:label,exact:true}).click();
+  await page.waitForFunction(()=>[...document.querySelectorAll('.invocation-review button')].some(b=>b.textContent==='Attach images'&&!b.disabled));
+  const chooser=page.waitForEvent('filechooser');
+  await attach.click();
+  await (await chooser).setFiles({name:'fixture.png',mimeType:'image/png',buffer:png});
+  await review.getByRole('img',{name:'Attached image 1'}).waitFor();
+ }
+ for(const width of [640,1440]){
+  await page.setViewportSize({width,height:900});
+  await page.locator(`.ink-surface[data-thought-layout="${width===640?'narrow':'wide'}"]`).waitFor();
+  await startDraft('Ask...');
+  const askInput=review.getByRole('textbox',{name:'Question for Claude'});
+  if(width===640){
+   const dismiss=review.getByRole('button',{name:'Dismiss image delivery notice'});
+   await dismiss.click();
+   assert.equal(await dismiss.count(),0);
+  }
+  await checkPreview(review,'ask',width,askInput);
+  await cancel();
+  await startDraft('Think on this');
+  await checkPreview(review,'think',width);
+  if(width===640)await cancel();
+ }
  await review.getByRole('button',{name:'Remove image 1'}).click();
  assert.equal(await review.getByRole('img',{name:'Attached image 1'}).count(),0);
  await review.evaluate((panel,data)=>{
@@ -90,24 +131,39 @@ try{
  await send.click();
  await page.getByText('Synthetic interpretation 1.',{exact:true}).first().waitFor();
  await page.getByText('interpretation of your image, not verified',{exact:true}).first().waitFor();
- await page.evaluate(async()=>{
+ const openThread=()=>page.evaluate(async()=>{
   const saved=await (await fetch('/api/threads?path=fixture.md')).json(),id=saved.document.items[0].id;
   window.dispatchEvent(new CustomEvent('open-thread',{detail:{id,thought:true}}));
  });
+ const marginThread=page.locator('.thought-rails .thought-blob[data-generated-complete="true"]');
+ await page.setViewportSize({width:640,height:900});
+ await marginThread.waitFor({state:'detached'});
+ await openThread();
  const composer=page.getByRole('textbox',{name:'Write back'});
- await composer.fill('What do you see?');
- await page.waitForFunction(()=>[...document.querySelectorAll('.thread-card button')].some(b=>b.textContent==='Attach images'&&!b.disabled));
  assert(await composer.evaluate(input=>{
   const clipboardData=new DataTransfer();
   clipboardData.setData('text/plain','Ordinary paste');
   return input.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}));
  }),'The image handler must preserve the default browser action for ordinary text paste.');
- await composer.evaluate((input,data)=>{
-  const clipboardData=new DataTransfer();
-  clipboardData.items.add(new File([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],'pasted.png',{type:'image/png'}));
-  input.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}));
- },png.toString('base64'));
- await page.locator('.thread-card').getByRole('img',{name:'Attached image 1'}).waitFor();
+ const pasteThreadImage=async()=>{
+  await composer.fill('What do you see?');
+  await page.waitForFunction(()=>[...document.querySelectorAll('.thread-card button')].some(b=>b.textContent==='Attach images'&&!b.disabled));
+  await composer.evaluate((input,data)=>{
+    const clipboardData=new DataTransfer();
+    clipboardData.items.add(new File([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],'pasted.png',{type:'image/png'}));
+    input.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}));
+  },png.toString('base64'));
+ };
+ const thread=page.locator('.thread-card');
+ await pasteThreadImage();
+ await checkPreview(thread,'thread',640,composer);
+ await page.getByRole('button',{name:'Collapse thought conversation'}).click();
+ await composer.waitFor({state:'hidden'});
+ await page.setViewportSize({width:1440,height:900});
+ await marginThread.waitFor();
+ await openThread();
+ await pasteThreadImage();
+ await checkPreview(thread,'thread',1440,composer);
  await page.getByRole('button',{name:'Review reply'}).click();
  const threadReview=page.getByRole('region',{name:'Review thread request'}),threadSend=threadReview.getByRole('button',{name:'Send reply'});
  await threadSend.waitFor();

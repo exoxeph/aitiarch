@@ -39,7 +39,7 @@ import {finishReply,InvalidImageReference} from './reply.ts';
 import type {ConfirmedImageSend} from '../../shared/image-attachments.ts';
 import {confirmImageManifest,reviewImageManifest,type ChatImageDelivery} from './image-review.ts';
 import type {ImageStore} from '../image-store.ts';
-import {imageDeliveryStatus,type ImageDeliveryInput} from '../providers/image-transport.ts';
+import {claudeStructuredImageInput,imageDeliveryStatus,type ImageDeliveryInput} from '../providers/image-transport.ts';
 import type {ImageAvailability} from '../../shared/image-attachments.ts';
 import {CONFIRM_CODEX_SKILLS,type CodexSkillConsent} from '../providers/codex-skills.ts';
 import {checkContract} from '../../shared/persona-contract.ts';
@@ -90,13 +90,15 @@ export class ChatRuntime {
  constructor(store:Store,ink:InkStore,chats:ChatStore,provider?:Provider,sessions?:ContextModule[],extras?:ExtrasFor,harness?:ChatHarness,images?:DiagramImageStore,normal?:NormalChat,
   imageInput?:{store:ImageStore;delivery?:ChatImageDelivery},codexSkills?:CodexSkillConsent){this.codexSkills=codexSkills;this.imageInput=imageInput;this.normal=normal;this.images=images;this.harness=harness;this.extras=extras;this.store=store;this.ink=ink;this.chats=chats;this.provider=provider;this.ledger=new LedgerStore(store.rootReal);this.sessions=sessions??sessionModules({project:path.dirname(store.rootReal)});}
  private imageUnavailable(detail:string){return new ChatError('disabled',undefined,{ruleId:'image_input_unavailable',nodeId:'provider_contracts',detail});}
- private imageEligibility(provider:NormalAnswerer,model:string|null,snapshot?:RequestSettingsSnapshot):ImageAvailability{
+ private async imageEligibility(provider:NormalAnswerer,model:string|null,snapshot?:RequestSettingsSnapshot):Promise<ImageAvailability>{
   if(provider==='kiro')return imageDeliveryStatus(provider,undefined,model);
   if(!this.imageInput||this.imageInput.delivery){
    if(model&&this.imageInput?.delivery?.supports(provider,model))return {available:true,status:'synthetic',reason:'Synthetic image delivery.'};
    return {available:false,status:'not verified yet',reason:'image delivery not verified yet'};
   }
-  return imageDeliveryStatus(provider,snapshot?.providerVersions?.[provider],model,snapshot?.codexChatImageInput);
+  const version=snapshot?.providerVersions?.[provider];
+  if(provider==='claude')return imageDeliveryStatus(provider,version,model,snapshot?.claudeRoleImageInput?.('normal-chat'),await claudeStructuredImageInput(this.provider,version));
+  return imageDeliveryStatus(provider,version,model,snapshot?.codexChatImageInput);
  }
  async imageAvailability():Promise<ImageAvailability>{
   const snapshot=await this.normal?.selection(),selected=snapshot?.resolveRole('normal-chat');
@@ -141,7 +143,7 @@ export class ChatRuntime {
   const reviewId=randomUUID();
   let imageReview:ChatReview['images'];
   if(withImages){
-   const model=selected?.selection?.model??null,support=this.imageEligibility(answerer,model,routing);
+   const model=selected?.selection?.model??null,support=await this.imageEligibility(answerer,model,routing);
    if(!support.available||answerer==='kiro')throw this.imageUnavailable(support.reason);
    try{imageReview=await reviewImageManifest(this.imageInput!.store,input.imageIds!,{sendId:reviewId,provider:answerer,model});}
    catch{throw new ChatError('review_required',undefined,{ruleId:'image_review_required',nodeId:'permission_gate',detail:'A staged image could not be read. Attach it again before reviewing.'});}
@@ -299,7 +301,7 @@ export class ChatRuntime {
   let imageInput:ImageDeliveryInput|undefined;
   if(review.images){
    const version=current?.providerVersions?.[answerer];
-   const model=selected?.selection?.model??null,support=this.imageEligibility(answerer,model,current);
+   const model=selected?.selection?.model??null,support=await this.imageEligibility(answerer,model,current);
    if(!support.available||answerer==='kiro')throw this.imageUnavailable(support.reason);
    try{approvedImages=await confirmImageManifest(this.imageInput!.store,review.images,{sendId:review.reviewId,provider:answerer,model},{confirmImages:input.confirmImages,imageIds:input.imageIds??[]});}
    catch{throw new ChatError('review_required',undefined,{ruleId:'image_review_required',nodeId:'permission_gate',detail:'Confirm the current images, or attach and review them again if they changed.'});}

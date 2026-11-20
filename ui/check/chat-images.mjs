@@ -70,11 +70,15 @@ try{
   const data=new DataTransfer();data.setData('text/plain','ordinary text');
   return input.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
  }),'Ordinary text paste must keep its browser default.');
+ const stage=Promise.withResolvers();
+ await page.route('**/api/chat/image-stage',async route=>{await stage.promise;await route.continue();},{times:1});
  await composer.evaluate((input,png)=>{
   const bytes=Uint8Array.from(atob(png),char=>char.charCodeAt(0)),data=new DataTransfer();
   data.items.add(new File([bytes],'paste.png',{type:'image/png'}));
   input.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
  },png);
+ try{await panel.getByRole('status').filter({hasText:'Preparing image'}).waitFor();}
+ finally{stage.resolve();}
  await panel.getByRole('img',{name:'Attached image 1'}).waitFor();
  const originalJpeg=await composer.evaluate(async (input,metadata)=>{
   const canvas=document.createElement('canvas');canvas.width=3;canvas.height=2;
@@ -104,6 +108,21 @@ try{
   assert.equal(status,409,'Only a processed PNG can be staged by the server.');
  }
  await page.waitForFunction(()=>Array.from(document.querySelectorAll('.chat-image-list img')).every(img=>img.complete&&img.naturalWidth>0));
+ for(const width of [640,1440]){
+  await page.setViewportSize({width,height:900});
+  const thumbnail=panel.getByRole('button',{name:'Enlarge image 1'});
+  const preview=page.getByRole('dialog',{name:'Image preview'});
+  const tile=await thumbnail.boundingBox(),input=await composer.boundingBox();
+  assert(tile&&input&&tile.y+tile.height<=input.y,'Thumbnails must sit above the chat composer.');
+  await thumbnail.click();
+  await preview.waitFor();
+  const dialog=await preview.boundingBox();
+  assert(dialog&&dialog.x>=0&&dialog.x+dialog.width<=width,'Enlarged image must fit the viewport.');
+  await page.screenshot({path:path.join(output,`chat-image-preview-${width}.png`)});
+  await page.keyboard.press('Escape');
+  await preview.waitFor({state:'hidden'});
+  assert(await thumbnail.evaluate(button=>button===document.activeElement),'Escape must return focus to the thumbnail.');
+ }
 
  for(let turn=1;turn<=2;turn++){
   await ask('Review retained images '+turn);

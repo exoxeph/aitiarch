@@ -15,7 +15,9 @@ const fallback=(message=notice):ModelCatalog=>({source:'fallback',models:[],chec
 const object=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const safeName=(v:unknown):v is string=>typeof v==='string'&&v.trim().length>0&&v.length<=160&&!/[\x00-\x1f\x7f]/.test(v);
 const modelsValid=(rows:unknown):rows is CatalogModel[]=>Array.isArray(rows)&&rows.length>0&&rows.length<=MAX_MODELS&&
- rows.every(row=>object(row)&&Object.keys(row).length===(typeof row.imageInput==='boolean'?5:4)&&validCatalogModelId(row.id)&&safeName(row.name)&&typeof row.default==='boolean'&&
+ rows.every(row=>object(row)&&Object.keys(row).length===4+Number(typeof row.imageInput==='boolean')+Number(Array.isArray(row.aliases))&&
+  (row.aliases===undefined||Array.isArray(row.aliases)&&row.aliases.length<=MAX_MODELS&&row.aliases.every(validCatalogModelId))&&
+  validCatalogModelId(row.id)&&safeName(row.name)&&typeof row.default==='boolean'&&
   Array.isArray(row.efforts)&&row.efforts.length<=20&&row.efforts.every(validEffortId)&&new Set(row.efforts).size===row.efforts.length)&&
  new Set(rows.map(row=>row.id)).size===rows.length&&rows.filter(row=>row.default).length<=1;
 function codexModel(row:unknown):CatalogModel {
@@ -39,8 +41,17 @@ function claudeModels(rows:unknown):CatalogModel[] {
   const id=row.resolvedModel,isDefault=row.value==='default',previous=byId.get(id);
   if(previous&&!previous.default&&!isDefault)throw Error('shape');
   if(previous?.default&&isDefault)throw Error('shape');
+  const modalities=row.inputModalities;
+  let declared:boolean|undefined;
+  if(Array.isArray(modalities)&&modalities.length&&modalities.every(safeName)){
+   if(modalities.includes('image'))declared=true;
+   else if(modalities.every(mode=>mode==='text'))declared=false;
+  }
+  const imageInput=declared===false||previous?.imageInput===false?false:declared??previous?.imageInput;
+  const aliases=[...(previous?.aliases??[]),...(!isDefault&&row.value!==id?[row.value]:[])];
   byId.set(id,{id,name:isDefault?(previous?.name??id):row.displayName,default:isDefault||!!previous?.default,
-   efforts:row.supportsEffort===true?row.supportedEffortLevels as string[]??[]:[]});
+   efforts:row.supportsEffort===true?row.supportedEffortLevels as string[]??[]:[],
+   ...(imageInput===undefined?{}:{imageInput}),...(aliases.length?{aliases}:{})});
  }
  return [...byId.values()];
 }

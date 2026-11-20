@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {finishReply,type ReplySources} from '../server/chat/reply.ts';
 import {hash} from '../server/chat/context.ts';
-import {ImageConfirmation,ImageInterpretationNotice,clipboardImages,imageSupportText} from '../src/chat/ImageAttachments.tsx';
+import {ImageConfirmation,ImageInterpretationNotice,ImageThumbnails,clipboardImages,imageSupportText} from '../src/chat/ImageAttachments.tsx';
 import {inspectImageSource} from '../src/chat/image-source.ts';
 import {ChatRuntime} from '../server/chat/runtime.ts';
 import {ChatStore} from '../server/chat/store.ts';
@@ -120,12 +120,12 @@ it('adds only the image input arguments at the production process boundary',asyn
  await compare(spawnToolless(codex,'isolated',{cwd},undefined,[privateCopy]),[...codexArgs,'--image',privateCopy,'-']);
 });
 
-it.each(['claude','codex'] as const)('delivers a confirmed manifest through the production %s driver and keeps its accounting',async provider=>{
+it.each([['claude','synthetic-vision'],['claude',null],['codex','synthetic-vision']] as const)('delivers a confirmed manifest through the production %s driver with model %s',async(provider,model)=>{
  const config=await realpath(process.env.AITIARCH_CONFIG_DIR!);
  const root=path.join(await mkdtemp(path.join(config,'project-')),'.aitiarch');
  expect(await resolveProjectStorage(root,{create:true})).toMatchObject({ok:true});
  const storage=new ImageStore(root),staged=await storage.stage(png);
- const selection={model:'synthetic-vision',effort:null};
+ const selection={model,effort:null};
  const binding={sendId:'synthetic-review',provider,model:selection.model};
  const review=await reviewImageManifest(storage,[staged.id],binding);
  const approved=await confirmImageManifest(storage,review,binding,{confirmImages:true,imageIds:[staged.id]});
@@ -199,9 +199,23 @@ it('gates image delivery by the probed versions and the Codex catalog modality',
  expect(imageDeliveryStatus('codex','bad','another-model',true).available).toBe(false);
  expect(imageDeliveryStatus('codex','0.170.0','another-model')).toMatchObject({available:false,reason:'image delivery not verified for this model'});
  expect(imageDeliveryStatus('codex','0.171.0','gpt-6.2-sol',false)).toMatchObject({available:false,status:'unsupported'});
- expect(imageDeliveryStatus('claude','2.1.205','claude-opus-4-8[1m]')).toMatchObject({available:true,status:'verified'});
- expect(imageDeliveryStatus('claude','2.1.205','other')).toMatchObject({available:false,status:'not verified yet'});
  expect(imageDeliveryStatus('kiro','3.3.0','other')).toMatchObject({available:false,status:'unsupported'});
+});
+
+it('allows Claude Default and other models after the structured-input probe, except catalog text-only models',()=>{
+ expect(imageDeliveryStatus('claude','2.1.205','claude-opus-4-8[1m]',undefined,true)).toMatchObject({available:true,status:'verified'});
+ for(const model of [null,'sonnet','custom-model']){
+  expect(imageDeliveryStatus('claude','2.1.206',model,undefined,true)).toMatchObject({available:true,status:'untested combination'});
+ }
+ expect(imageDeliveryStatus('claude','2.1.206','text-only',false,true)).toMatchObject({available:false,status:'unsupported'});
+ expect(imageDeliveryStatus('claude','2.1.205','claude-opus-4-8[1m]')).toMatchObject({available:false,status:'not verified yet'});
+});
+
+it('renders a loading thumbnail, an enlargement control, and an accessible remove button',()=>{
+ const html=renderToStaticMarkup(createElement(ImageThumbnails,{images:[{id,mime:'image/png',src:'data:image/png;base64,AA==',width:1,height:1,byteLength:1}],loading:true,onRemove:vi.fn()}));
+ expect(html).toContain('aria-label="Enlarge image 1"');
+ expect(html).toContain('aria-label="Remove image 1"');
+ expect(html).toContain('Preparing image');
 });
 
 it('reads Codex inputModalities and captures the selected model capability for chat',async()=>{
@@ -221,8 +235,8 @@ it('reads Codex inputModalities and captures the selected model capability for c
  const status=imageDeliveryStatus('codex',snapshot.providerVersions?.codex,'vision',snapshot.codexChatImageInput);
  expect(imageSupportText(status)).toMatch(/^Untested model\. The Codex catalog declares image input\./);
  expect(imageSupportText(imageDeliveryStatus('kiro','3.3.0',null))).toMatch(/^Unsupported\. Kiro/);
- expect(imageSupportText(imageDeliveryStatus('claude','2.1.205','claude-opus-4-8[1m]'))).toMatch(/^Verified\. Claude/);
- expect(imageSupportText(imageDeliveryStatus('claude','2.1.205','other'))).toMatch(/^Not verified yet\. Claude/);
+ expect(imageSupportText(imageDeliveryStatus('claude','2.1.205','claude-opus-4-8[1m]',undefined,true))).toMatch(/^Verified\. Claude/);
+ expect(imageSupportText(imageDeliveryStatus('claude','2.1.205','other',undefined,true))).toMatch(/^Untested combination\. Claude/);
 });
 
 it('checks JPEG dimensions and refuses animated WebP, GIF, SVG and oversized source images before decoding',()=>{

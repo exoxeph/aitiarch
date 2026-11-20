@@ -30,7 +30,7 @@ it.each(['claude','codex'] as const)('requires independent consent for each %s f
   generation:{requestId:'t1',action:'think',provider:'claude',model:null,createdAt:new Date().toISOString(),status:'complete',evidence:[],dismissed:false}});
  await ink.write(file,s.document,null);
  const model=id==='claude'?'claude-opus-4-8[1m]':'gpt-6.2-sol',version=id==='claude'?'2.1.205':'0.170.0';
- const ready=async()=>({available:true as const});
+ const ready=async()=>({available:true as const,version,structuredInput:true as const});
  const result=vi.fn((m:ConfirmedImageSend)=>({answer:'Synthetic image interpretation.',claims:[
   {kind:'image',id:staged.id,sha256:m.images[0].sha256,sendId:m.sendId,provider:id,model}
  ]}));

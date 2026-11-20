@@ -36,7 +36,7 @@ else {
   if(mode==='malformed'){console.log('{}');break;}
   if(claude){
    if(req.type!=='control_request'||req.request.subtype!=='initialize'||++calls!==1)process.exit(91);
-   send({type:'control_response',response:{subtype:'success',request_id:req.request_id,response:{models:[{value:'default',resolvedModel:'fixture-c[1m]',displayName:'Default (recommended)',description:'Fixture',supportsEffort:true,supportedEffortLevels:['low']},{value:'alias[1m]',resolvedModel:'fixture-c[1m]',displayName:'Fixture Claude',description:'Fixture',supportsEffort:true,supportedEffortLevels:['low']}]}}});
+   send({type:'control_response',response:{subtype:'success',request_id:req.request_id,response:{models:[{value:'default',resolvedModel:'fixture-c[1m]',displayName:'Default (recommended)',description:'Fixture',supportsEffort:true,supportedEffortLevels:['low'],inputModalities:['text']},{value:'alias[1m]',resolvedModel:'fixture-c[1m]',displayName:'Fixture Claude',description:'Fixture',supportsEffort:true,supportedEffortLevels:['low']}]}}});
   }else if(req.method==='initialize'&&++calls===1)send({id:req.id,result:{userAgent:'fake',platformFamily:'windows',platformOs:'windows',codexHome:'.'}});
   else if(req.method==='initialized'&&++calls===2)continue;
   else if(req.method==='model/list'&&++calls<=4){
@@ -84,7 +84,7 @@ describe('metadata-only catalogs',()=>{
  });
  it('reads only Claude initialize metadata and retains the reported model ID and effort',async()=>{
   const result=await readCatalog(source('claude'),{prefixArgs:await cli('','claude')});
-  expect(result).toMatchObject({source:'cli',models:[{id:'fixture-c[1m]',name:'Fixture Claude',default:true,efforts:['low']}]});
+  expect(result).toMatchObject({source:'cli',models:[{id:'fixture-c[1m]',name:'Fixture Claude',default:true,efforts:['low'],aliases:['alias[1m]'],imageInput:false}]});
  });
  it.each(['timeout','oversize','nonzero','malformed','login'])('reports %s without exposing CLI output',async(mode)=>{
   const result=await readCatalog(source(),{prefixArgs:await cli(mode),timeoutMs:mode==='timeout'?200:4000});

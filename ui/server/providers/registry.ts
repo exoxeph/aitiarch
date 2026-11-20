@@ -61,6 +61,7 @@ export interface RequestSettingsSnapshot {
  readonly providerVersions?:Readonly<Partial<Record<SetupProvider,string>>>;
  readonly codexChatImageInput?:boolean;
  codexRoleImageInput?(role:SetupRole):boolean|undefined;
+ claudeRoleImageInput?(role:SetupRole):boolean|undefined;
  resolveRole(role:SetupRole):RoleResolution;
  resolveParticipant(id:SetupProvider):RoleResolution;
  council():{available:boolean;providers:readonly ProviderDescriptor[];reason:string|null};
@@ -188,7 +189,14 @@ export class ProviderRegistry {
   const codexImageInputs=new Map(codexCatalog?.source==='cli'?codexCatalog.models.map(entry=>[entry.id,entry.imageInput]):[]);
   const codexRoleImageInput=(role:SetupRole)=>frozen.roles[role]==='codex'?
    codexImageInputs.get(modelSelection(frozen,role,'codex').model??''):undefined;
-  return Object.freeze({settings:frozen,providerVersions,codexChatImageInput:codexRoleImageInput('normal-chat'),codexRoleImageInput,skillModelNotice,investigateModelNotice,resolveRole:resolve,resolveParticipant:(id:SetupProvider)=>frozen.councilParticipants&&!frozen.councilParticipants.includes(id)
+  const claudeCatalog=catalogFor?.('claude');
+  const claudeModels=claudeCatalog?.source==='cli'?structuredClone(claudeCatalog.models):[];
+  const claudeRoleImageInput=(role:SetupRole)=>{
+   if(frozen.roles[role]!=='claude')return undefined;
+   const model=modelSelection(frozen,role,'claude').model;
+   return claudeModels.find(row=>model===null?row.default:row.id===model||row.aliases?.includes(model))?.imageInput;
+  };
+  return Object.freeze({settings:frozen,providerVersions,codexChatImageInput:codexRoleImageInput('normal-chat'),codexRoleImageInput,claudeRoleImageInput,skillModelNotice,investigateModelNotice,resolveRole:resolve,resolveParticipant:(id:SetupProvider)=>frozen.councilParticipants&&!frozen.councilParticipants.includes(id)
    ? unavailable('council',id,'role-unavailable','This provider is not selected in AI settings → Setup → Council participants.')
    : resolve('council',{...frozen,roles:{...frozen.roles,council:id}}),council,
    contextKey:(role:SetupRole)=>contextKey(frozen,role,investigateRequestedKey,fault),

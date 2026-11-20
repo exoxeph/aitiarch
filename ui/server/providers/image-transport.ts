@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {IMAGE_MAX_BYTES,IMAGE_SEND_MAX_BYTES,IMAGE_SEND_MAX_COUNT,type ImageAvailability} from '../../shared/image-attachments.ts';
 import {compareVersions,versionParts} from './cli-compatibility.ts';
+import type {Provider} from './index.ts';
 import type {ModelEffort} from '../../shared/setup.ts';
 import type {confirmImageManifest} from '../chat/image-review.ts';
 import {killTree,spawnImageFixture} from './launcher.ts';
@@ -18,12 +19,16 @@ type FixtureInput={
 export type ImageDeliveryInput={approved:FixtureInput['approved'];storage:FixtureInput['storage'];version:string};
 
 const CODEX_IMAGE_BASELINE='0.170.0',CODEX_PROBED_MODEL='gpt-6.2-sol';
-export function imageDeliveryStatus(provider:FixtureInput['provider']|'kiro',version:string|undefined,model:string|null,imageInput?:boolean):ImageAvailability{
+const CLAUDE_PROBED_VERSION='2.1.205',CLAUDE_PROBED_MODEL='claude-opus-4-8[1m]';
+export function imageDeliveryStatus(provider:FixtureInput['provider']|'kiro',version:string|undefined,model:string|null,imageInput?:boolean,structuredInput?:boolean):ImageAvailability{
  if(provider==='kiro')return {available:false,status:'unsupported',reason:'Kiro does not have a verified isolated image transport.'};
  if(provider==='claude'){
-  if(version==='2.1.205'&&model==='claude-opus-4-8[1m]')
+  if(!version||!structuredInput)
+   return {available:false,status:'not verified yet',reason:'The selected Claude CLI did not pass the structured image input check.'};
+  if(imageInput===false)return {available:false,status:'unsupported',reason:'The Claude catalog says this model accepts text only.'};
+  if(version===CLAUDE_PROBED_VERSION&&model===CLAUDE_PROBED_MODEL)
    return {available:true,status:'verified',reason:'Claude delivered the image and passed the claims check.'};
-  return {available:false,status:'not verified yet',reason:'Claude image delivery was verified only for CLI 2.1.205 with claude-opus-4-8[1m].'};
+  return {available:true,status:'untested combination',reason:`Claude image delivery has not been tested with CLI ${version} and ${model??'the CLI default model'}.`};
  }
  if(!version||!versionParts(version)||compareVersions(version,CODEX_IMAGE_BASELINE)<0)
   return {available:false,status:'not verified yet',reason:`Codex image delivery requires CLI ${CODEX_IMAGE_BASELINE} or newer.`};
@@ -38,9 +43,15 @@ export function imageDeliveryStatus(provider:FixtureInput['provider']|'kiro',ver
  return {available:true,status:'verified',reason:'Codex delivered the image and passed the claims check.'};
 }
 
+export async function claudeStructuredImageInput(provider:Provider|null|undefined,version:string|undefined){
+ if(!provider||!version)return false;
+ const probe=await provider.checkAvailability();
+ return probe.available&&probe.version===version&&probe.structuredInput===true;
+}
+
 export function reviewedImageBuffers(provider:FixtureInput['provider'],model:string|null|undefined,approved:FixtureInput['approved']){
  const fail=()=>Error('Confirmed image bytes or model no longer match the reviewed send.');
- if(!model||approved.manifest.provider!==provider||approved.manifest.model!==model||
+ if((provider==='codex'&&!model)||approved.manifest.provider!==provider||approved.manifest.model!==(model??null)||
     !approved.images.length||approved.images.length>IMAGE_SEND_MAX_COUNT||approved.images.length!==approved.manifest.images.length)throw fail();
  const buffers=approved.images.map((image,index)=>{
   const expected=approved.manifest.images[index];

@@ -10,7 +10,7 @@ import type {Provider,Request} from './index.ts';
 import {CONFIRM_CODEX_SKILLS,type CodexSkillConsent} from './codex-skills.ts';
 import type {ReviewedCodexSkill} from '../../shared/invocation.ts';
 import {VISUALIZE_QUESTION} from '../../shared/diagram.ts';import type {InvokedTurnMetadata} from './invoked-bridge.ts';
-import {imageDeliveryStatus} from './image-transport.ts';
+import {claudeStructuredImageInput,imageDeliveryStatus} from './image-transport.ts';
 import type {ReviewedImageManifest,ImageAvailability} from '../../shared/image-attachments.ts';
 import {confirmImageManifest,reviewImageManifest} from '../chat/image-review.ts';
 import type {ImageStore} from '../image-store.ts';
@@ -34,7 +34,9 @@ export class ProviderReviews {
   const version=snapshot.providerVersions?.[provider.id],model=provider.selection?.model??null;
   return {provider,version,imageSupport:this.role==='skill-diagram'&&provider.id==='codex'
    ?{available:false,status:'unsupported' as const,reason:'Codex Skill diagrams use reviewed text only.'}
-   :imageDeliveryStatus(provider.id,version,model,snapshot.codexRoleImageInput?.(this.role)),
+   :provider.id==='claude'
+    ?imageDeliveryStatus(provider.id,version,model,snapshot.claudeRoleImageInput?.(this.role),await claudeStructuredImageInput(this.legacy,version))
+    :imageDeliveryStatus(provider.id,version,model,snapshot.codexRoleImageInput?.(this.role)),
    contextKey:snapshot.contextKey(this.role),currentContextKey:snapshot.currentContextKey,
    modelNotice:this.role==='skill-diagram'?snapshot.skillModelNotice:undefined};
  }

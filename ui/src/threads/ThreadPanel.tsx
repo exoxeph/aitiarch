@@ -2,7 +2,7 @@ import {profileForRole} from '../../shared/reply-render-profile.ts';
 import {DiagramSlot} from '../diagrams/DiagramSlot.tsx';
 import {selectionLabel,reportedModelLabel} from '../../shared/model-settings.ts';
 import {ReplyMarkdown} from '../ink/ReplyMarkdown.tsx';
-import {clipboardImages,ImageConfirmation,ImageInterpretationNotice,ImagePicker,ImageThumbnails,useChatImages} from '../chat/ImageAttachments.tsx';
+import {clipboardImages,ComposerImages,ImageConfirmation,ImageInterpretationNotice,ImagePicker,useChatImages} from '../chat/ImageAttachments.tsx';
 import type {ReviewedImageManifest} from '../../shared/image-attachments.ts';
 import {DiagramReveal,Streamed,Thinking} from '../ink/streaming.tsx';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
@@ -143,12 +143,13 @@ function ThreadCard({item,path,version,saved,insert,memory,visible=true,showIgno
   {t.takeaway.state==='submitted'&&<section><strong>Your submitted takeaway</strong><p className="human-text">{t.takeaway.text}</p><button disabled={busy||item.attachment.status!=='attached'} onClick={()=>void insert(item).catch(fail)}>Preview insertion</button></section>}
   {t.takeaway.state==='submitted'&&<button disabled={busy} onClick={()=>void act({type:'reopen'})}>Reopen takeaway</button>}
   <section aria-label="Closing summary" className={revealed?undefined:'summary-locked'}>{revealed&&<h4>AI closing summary</h4>}{!revealed?<p>AI summary stays locked until you write your takeaway or skip it.</p>:t.summary.reply?<ReplyView reply={t.summary.reply} onAdd={r=>card.current?.dispatchEvent(new CustomEvent('bring-thought',{bubbles:true,detail:{id:item.id,replyId:r.id}}))}/>:<button disabled={busy||item.attachment.status!=='attached'} onClick={()=>void prepare('summary')}>Request closing summary</button>}</section>
+  {!review&&<ComposerImages draft={imageDraft} disabled={busy||item.attachment.status!=='attached'}/>}
   <div className="writeback" onDragOver={e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();}}
    onDrop={e=>{const files=clipboardImages(e.dataTransfer);if(!files.length)return;e.preventDefault();e.stopPropagation();if(!review&&!busy)void imageDraft.add(files);}}>
    <input aria-label="Write back" placeholder="Write back…" value={question} disabled={!!review||busy} maxLength={8000} onChange={e=>setQuestion(e.target.value)}
     onPaste={e=>{const files=clipboardImages(e.clipboardData);if(files.length){e.preventDefault();e.stopPropagation();void imageDraft.add(files);}}}/>
    <button className="send-arrow" aria-label="Review reply" title="Review reply" disabled={busy||!!review||imageDraft.loading||!question.trim()||item.attachment.status!=='attached'} onClick={()=>void prepare('followup')}><span aria-hidden="true"/></button></div>
-  {!review&&<><ImagePicker draft={imageDraft} disabled={busy||item.attachment.status!=='attached'}/>{imageDraft.images.length>0&&<ImageThumbnails images={imageDraft.images} onRemove={imageDraft.remove}/>}</>}
+  {!review&&<ImagePicker draft={imageDraft} disabled={busy||item.attachment.status!=='attached'}/>}
   {review&&<section className="thread-request" aria-label="Review thread request"><p>Send to {providerLabel(review.provider)}. Note and selection frozen by version; changes require a new review.</p>
    <p className="small muted">{selectionLabel(review.modelSettings)}. Each reply uses a fresh CLI context with only the reviewed app-kept history.</p>
    {review.cap&&<p className="small muted">Allowance for this request: {review.cap.amount.toLocaleString()} {review.cap.unit}. Reported after the turn; if unreported, the full allowance is charged conservatively. Another reply needs a new review.</p>}

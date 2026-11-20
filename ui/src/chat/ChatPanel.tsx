@@ -13,7 +13,7 @@ import {investigateLine} from './investigate-usage.ts';
 import {whyRule,whyText} from '../../shared/chat-why.ts';
 import {nodeById} from '../../shared/pipeline-nodes.ts';
 import {CHAT_MESSAGES,type BudgetDetail,type ChatErrorCode,type ChatEvent,type ChatMessage,type ChatReview,type ChatUsage} from '../../shared/chat.ts';
-import {clipboardImages,ImageConfirmation,ImageInterpretationNotice,ImageThumbnails,imageSupportText,useChatImages,type ImagePreview} from './ImageAttachments.tsx';
+import {clipboardImages,ComposerImages,ImageConfirmation,ImageInterpretationNotice,imageSupportText,useChatImages,type ImagePreview} from './ImageAttachments.tsx';
 import {SESSION_NOTICES} from '../../shared/ide-sessions.ts';
 import {SessionPicker} from './SessionPicker.tsx';
 import {sessionChoices,type PickedSession} from './session-picker-model.ts';
@@ -525,7 +525,6 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
      {!(c.kind==='repo'&&c.fixed)&&<button type="button" aria-label={`Remove ${label} from the next message`} onClick={()=>setAttach(a=>a.filter(x=>chipKey(x)!==chipKey(c)))}>×</button>}</span>;})}
    {switched&&<span className="chat-send-chip chat-switched" data-chip="switched" role="status"><span>{noteChangedText(switched.from,openTitle)}</span><button type="button" aria-label="Dismiss this notice" onClick={()=>setSwitched(null)}>×</button></span>}
   </div>}
-  {imageDraft.images.length>0&&<ImageThumbnails images={imageDraft.images} onRemove={composing?undefined:imageDraft.remove}/>}
   {mode==='council'&&imageDraft.images.length>0&&<p className="small muted">Remove the attached images before sending to Council.</p>}
   <CouncilPanel open={mode==='council'} onSelected={setCouncilProviders} reviewRef={councilReview} conversation={conversation} note={openPath} notes={[...otherNotes,...attach.filter(c=>c.kind==='note').map(c=>(c as {path:string}).path)]} question={draft} disabled={composing||busy||imageDraft.images.length>0} onConversation={(id,home)=>{onConversation(id,home);setListRefresh(n=>n+1);}} onSent={asked=>{setDraft(current=>current.trim()===asked?'':current);setListRefresh(n=>n+1);}} onHistory={setCouncilRuns} onBusy={setBusy}/>
   </div>
@@ -542,6 +541,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
     {atItems.length===0?<p className="chat-at-none">Nothing matches “{at.query}”.</p>:atItems.map((it,i)=><button key={atItemKey(it)} type="button" role="option" aria-selected={i===at.index} tabIndex={-1} className="chat-at-opt" data-at={atItemKey(it)}
      onMouseDown={e=>e.preventDefault()} onClick={()=>pickAt(it)}><span className="chat-at-kind">{it.kind==='repo'?'Repo':it.kind==='note'?'Note':'File'}</span><span className="chat-at-name">{it.kind==='repo'?it.label:it.path}</span></button>)}
    </div>}
+   <ComposerImages draft={imageDraft} disabled={composing}/>
    <textarea ref={input} data-tour="context" aria-label="Message Aitiarch AI" rows={1} placeholder={pending||planCard||nativeCard?'Review above, then send…':mode==='council'?'Ask the Council… (Enter reviews it first)':'Ask about this note… (@ to attach)'} value={draft} disabled={composing} onChange={e=>onDraft(e.target.value)}
     aria-controls={at?'chat-at-list':undefined} aria-expanded={at?true:undefined}
     onPaste={e=>{

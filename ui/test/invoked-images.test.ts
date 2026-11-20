@@ -20,7 +20,7 @@ import type {Invocation} from '../shared/invocation.ts';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==','base64');
 const note='# Synthetic\n\nThe selected line is frozen.\n\nAnother line.\n';
 const quote='The selected line is frozen.';
-const ready=async()=>({available:true as const});
+const ready=async()=>({available:true as const,version:'2.1.205',structuredInput:true as const});
 async function fixture(id:'claude'|'codex',action:'think'|'ask',mode:'invalid'|'echo'|'refusal'|'cli'|'fake'='fake',withSkill=false){
  const temp=await mkdtemp(path.join(os.tmpdir(),'aitiarch-invoked-images-'));
  const root=path.join(temp,'.aitiarch'),config=await mkdtemp(path.join(temp,'config-'));

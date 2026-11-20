@@ -21,7 +21,7 @@ import {useNodeSettings} from '../skills/useNodeSettings.ts';
 import {NODE_LABEL} from '../skills/skills-model.ts';
 import {nodeFor} from '../../shared/node-settings.ts';
 import type {SkillsReview} from '../../shared/node-settings.ts';
-import {clipboardImages,ImageConfirmation,ImagePicker,ImageThumbnails,useChatImages} from '../chat/ImageAttachments.tsx';
+import {clipboardImages,ComposerImages,ImageConfirmation,ImagePicker,useChatImages} from '../chat/ImageAttachments.tsx';
 import type {ReviewedImageManifest} from '../../shared/image-attachments.ts';
 /** The packet the server sends back has a "skills" entry beside the request; the request itself is everything else. */
 const exactRequest=(packet:unknown)=>{const {skills:_skills,review:_review,...rest}=packet as Record<string,unknown>;return rest;};
@@ -170,13 +170,12 @@ export function useInvocations(path: string, view: RefObject<EditorView | null>,
     {/* The dot is where the arrow from the selected text lands, as on a finished thought. The selection itself is not repeated here. */}
     <div className="thought-meta invoke-head"><span className="thought-dot" aria-hidden="true" /><strong>{draft.input.action === 'think' ? 'Think on this' : draft.input.question === VISUALIZE_QUESTION ? 'Visualize' : `Ask ${providerLabel}`}</strong></div>
     <p role="status" className="sr-only">{hasPacket ? 'Review ready. Press Enter to send, Escape to cancel.' : asking ? 'Type your question, then press Enter to review it. Escape cancels.' : ''}</p>
+    {!isVisualize&&<ComposerImages draft={imageDraft} disabled={busy}/>}
     {asking && <label>Question for {providerLabel}<input aria-label={`Question for ${providerLabel}`} placeholder="Ask about this selection…" maxLength={8000} autoFocus
       value={draft.input.question} onChange={e => setDraft({ input: { ...draft.input, question: e.target.value } })} /></label>}
     {!isVisualize&&<ImagePicker draft={imageDraft} disabled={busy}/>}
     {imageNotice&&<p role="status" className="small muted">{imageNotice}</p>}
-    {imageIds.length>0&&(hasPacket?<><ImageConfirmation checked={imagesConfirmed} onChange={setImagesConfirmed} images={imageDraft.images}/>
-      <button type="button" disabled={busy} onClick={()=>{imageDraft.clear();setImagesConfirmed(false);}}>Remove attached images</button></>:
-      <ImageThumbnails images={imageDraft.images} onRemove={busy?undefined:id=>{setImagesConfirmed(false);imageDraft.remove(id);}}/>)}
+    {imageIds.length>0&&hasPacket&&<ImageConfirmation checked={imagesConfirmed} onChange={setImagesConfirmed} images={imageDraft.images} showPreviews={false}/>}
     {isVisualize && <fieldset className="persona-switch renderer-switch" disabled={busy}>
       <legend className="persona-legend">Who draws it</legend>
       <div className="persona-options">
