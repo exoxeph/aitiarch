@@ -43,7 +43,7 @@ export function providerCapabilities(id:SetupProvider,bridges:Partial<Record<'in
 }
 export function roleRestriction(provider:SetupProvider,capability:SetupRole):string|null {
  return provider==='codex'&&capability==='investigate-read'
-  ?"Codex CLI help does not establish snapshot-only reads or a pre-turn budget ceiling equivalent to Claude's Investigate cap."
+  ?"Codex CLI help does not establish a native snapshot-only read boundary."
   :null;
 }
 

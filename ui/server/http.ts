@@ -368,7 +368,7 @@ export function createApp(opts: AppOptions) {
         if(url.pathname==='/api/council/run'&&req.method==='POST'){
           await council.run(body,controller.signal,event=>{if(res.destroyed){controller.abort();return;}if(!res.headersSent)res.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-store','X-Accel-Buffering':'no'});res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);});return res.end();
         }
-      }catch(e){if(e instanceof Error&&e.message===CONFIRM_CODEX_SKILLS&&!res.headersSent)return json(res,409,{error:'skill_confirmation',message:e.message});const code=e instanceof Error&&['plan_required','plan_changed','invalid_conversation','invalid_run','notes_only','protected_note','invalid_cap','already_running','invalid_bring','stale_review','no_answer','secrets_blocked'].includes(e.message)?e.message:'council_error';if(res.headersSent){if(!res.destroyed)res.write(`event: error\ndata: ${JSON.stringify({type:'error',code})}\n\n`);return res.end();}return json(res,409,{error:code,message:code==='protected_note'?"This note is protected and can't be sent to providers.":'Council: '+code.replace(/_/g,' ')+'.'});}
+      }catch(e){if(e instanceof Error&&e.message===CONFIRM_CODEX_SKILLS&&!res.headersSent)return json(res,409,{error:'skill_confirmation',message:e.message});const code=e instanceof Error&&['plan_required','plan_changed','invalid_conversation','invalid_run','notes_only','protected_note','already_running','invalid_bring','stale_review','no_answer','secrets_blocked'].includes(e.message)?e.message:'council_error';if(res.headersSent){if(!res.destroyed)res.write(`event: error\ndata: ${JSON.stringify({type:'error',code})}\n\n`);return res.end();}return json(res,409,{error:code,message:code==='protected_note'?"This note is protected and can't be sent to providers.":'Council: '+code.replace(/_/g,' ')+'.'});}
       finally{res.removeListener('close',abort);}
     }
     if (url.pathname === "/api/tree" && req.method === "GET") return json(res, 200, await (await explorerReady).tree());
@@ -513,7 +513,7 @@ export function createApp(opts: AppOptions) {
         if(b?.provider==='codex'&&['plan','confirm','send'].some(action=>url.pathname==='/api/harness/investigate/'+action))
           throw new GateRefusal('investigate_unavailable',{message:roleRestriction('codex','investigate-read')!});
         if(url.pathname==='/api/harness/investigate/repo')return json(res,200,{repo:await h.investigate.chooseRepo(b?.repo)});
-        if(url.pathname==='/api/harness/investigate/plan')return json(res,200,await h.investigate.plan(b?.session,b?.budgetUsd));
+        if(url.pathname==='/api/harness/investigate/plan')return json(res,200,await h.investigate.plan(b?.session));
         if(url.pathname==='/api/harness/investigate/confirm')return json(res,200,await h.investigate.confirm(b?.session,b?.planHash));
         if(url.pathname==='/api/harness/investigate/cancel'){h.investigate.cancel(b?.session);return json(res,200,{});}
         if(url.pathname==='/api/harness/investigate/restore')return json(res,200,{restored:await h.investigate.restore(b?.session)});
@@ -533,7 +533,7 @@ export function createApp(opts: AppOptions) {
       }
     }
     // One conversation entry point. What a turn may do is decided here, from what it carries (attachments) and what the conversation was approved for (its plan card): the page sends attachments
-    // and never a profile or a cost cap. `files` lists matches for the "@" picker; `plan` is the card for given attachments; `approve` grants exactly what the server computes again; `turn` runs one turn.
+    // and never a profile. `files` lists matches for the "@" picker; `plan` is the card for given attachments; `approve` grants exactly what the server computes again; `turn` runs one turn.
     if(url.pathname==='/api/conversation/files'&&req.method==='GET'){
       const h=await harnessReady;if(!h)return json(res,409,{error:'disabled',message:'Conversations need the Claude Code CLI. Start Aitiarch with --claude.'});
       return json(res,200,await h.gate.suggest(url.searchParams.get('q')??''));
@@ -544,7 +544,7 @@ export function createApp(opts: AppOptions) {
       const h=await harnessReady;if(!h)return json(res,409,{error:'disabled',message:'Conversations need the Claude Code CLI. Start Aitiarch with --claude.'});
       const s=await h.index.get(url.searchParams.get('id')??'');if(!s)return json(res,409,{error:'invalid_session',message:'No such conversation.'});
       const g=h.gate.effective(s).grant;
-      return json(res,200,{grant:g?{profile:g.profile,files:[...g.files],repo:g.repo,diagrams:g.diagrams,...(g.diagramNote?{diagramNote:g.diagramNote}:{}),budgetUsd:g.budgetUsd}:null});
+      return json(res,200,{grant:g?{profile:g.profile,files:[...g.files],repo:g.repo,diagrams:g.diagrams,...(g.diagramNote?{diagramNote:g.diagramNote}:{})}:null});
     }
     if(url.pathname.startsWith('/api/conversation/')&&req.method==='PUT'){
       const h=await harnessReady,b=await readBody(req) as any;
@@ -565,11 +565,11 @@ export function createApp(opts: AppOptions) {
           const d=note?await runtime.openableDiagrams(note).catch(()=>{throw new PathError(400,'invalid_note','The open note is not a note of this project.');}):null;
           return {conversation:b?.conversationId,attachments:b?.attachments,hasDiagrams:!!d?.has,diagrams:d?.all??[],...(d?{diagramNote:d.note}:{})};
         };        if(url.pathname==='/api/conversation/plan'){
-          const plan=await h.gate.plan({...await base(),budgetUsd:b?.budgetUsd});
+          const plan=await h.gate.plan(await base());
           const excludedFromCopy=plan.profile==='investigate'&&plan.repo?await excludedSnapshotPaths(plan.repo.path,store.rootReal,plan.attachments.repo?undefined:new Set(plan.files.map(f=>f.path))):undefined;
           return json(res,200,{...plan,...(excludedFromCopy?{excludedFromCopy}:{})});
         }
-        if(url.pathname==='/api/conversation/approve')return json(res,200,{grant:await h.gate.approve({...await base(),budgetUsd:b?.budgetUsd,hash:b?.hash})});
+        if(url.pathname==='/api/conversation/approve')return json(res,200,{grant:await h.gate.approve({...await base(),hash:b?.hash})});
         // SEND PATH 2 of 2. This entry runs a conversation turn that carries files or the repo (profile "investigate") through plan, approve and turn; it also runs a notes or diagrams turn when the page uses it
         // (the page itself sends those through /api/chat/review + /api/chat/send, path 1). The two paths are NOT merged yet: both ask the same gate (ConversationGate.authorize) before anything starts.
         if(url.pathname==='/api/conversation/turn'){

@@ -8,7 +8,7 @@ const base={id:'11111111-2222-3333-4444-555555555555',resume:false,addendumFile:
 const at=(args:string[],flag:string)=>args[args.indexOf(flag)+1];
 describe('chat paths that stream ask the CLI for partial messages',()=>{
  it('a named conversation',()=>{const a=chatSessionArguments(base);expect(at(a,'--output-format')).toBe('stream-json');expect(a).toContain('--include-partial-messages');expect(a).toContain('--verbose');});
- it('an investigation',()=>{const a=investigateSessionArguments({...base,budgetUsd:0.5});expect(at(a,'--output-format')).toBe('stream-json');expect(a).toContain('--include-partial-messages');expect(a).toContain('--verbose');});
+ it('an investigation',()=>{const a=investigateSessionArguments(base);expect(at(a,'--output-format')).toBe('stream-json');expect(a).toContain('--include-partial-messages');expect(a).toContain('--verbose');});
  it('the one-off chat (stream and partial)',()=>{const a=claudeArguments({stream:true,partial:true});expect(at(a,'--output-format')).toBe('stream-json');expect(a).toContain('--include-partial-messages');});
  it('without the partial flag the one-off chat would not stream, so the flag is only absent when no streaming is wanted',()=>{expect(claudeArguments({stream:true})).not.toContain('--include-partial-messages');});
 });

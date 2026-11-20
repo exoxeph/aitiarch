@@ -49,7 +49,7 @@ export const centerOn=(p:Place,view:{w:number;h:number},k=1):Camera=>({k,x:view.
 /** The main path of a reply, drawn a little stronger than the side nodes: your note, redaction, the permission gate, the answerer, the integrity check, the claim check and saving. */
 export const MAIN_NODES:ReadonlySet<string>=new Set(['request-intake','redaction','permission_gate','normal-answerer','reply-integrity','claim-check','chat-store']);
 /** The edges that carry that path (the steps between the main nodes included). */
-export const MAIN_EDGES:ReadonlySet<string>=new Set(['request-intake>redaction','redaction>permission_gate','permission_gate>request-queue','request-queue>token-budget','token-budget>normal-answerer','normal-answerer>provider-run','provider-run>reply-integrity','reply-integrity>claim-check','claim-check>chat-store']);
+export const MAIN_EDGES:ReadonlySet<string>=new Set(['request-intake>redaction','redaction>permission_gate','permission_gate>request-queue','request-queue>normal-answerer','normal-answerer>provider-run','provider-run>reply-integrity','reply-integrity>claim-check','claim-check>chat-store']);
 /** Everything upstream and downstream of a node, so hovering it can light the whole path through it. */
 export function pathAround(id:string,edges:readonly {from:string;to:string}[]):{up:Set<string>;down:Set<string>}{
  const walk=(start:string,next:(e:{from:string;to:string})=>[string,string])=>{const seen=new Set<string>(),todo=[start];

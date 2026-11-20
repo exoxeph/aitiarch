@@ -16,7 +16,7 @@ const CODE_RULES:Record<string,WhyRule>={
  plan_required:R('permission_gate','The approved plan does not cover this message'),grant_mismatch:R('permission_gate','The approval belongs to another conversation'),
  review_required:R('permission_gate','The message was not reviewed'),stale_review:R('permission_gate','The chat changed after the review'),
  invalid_chat:R('request-intake','The request was not valid'),busy:R('request-queue','Another request is already running'),
- hourly_cap:R('token-budget','Rolling hourly request cap'),
+ hourly_cap:R('request-queue','Rolling hourly request cap'),
  disabled:R('provider_contracts','The provider is not verified for chat'),cancelled:R('run-control','The request was stopped'),
  validation:R('reply-integrity','Reply integrity check'),provider_failed:R('provider-run','The Claude run did not complete'),
  internal:R('internal','Internal error'),persistence:R('chat-store','Saving the reply'),temporary_reply_limit:R('chat-store','In-memory reply limit'),secrets_blocked:R('redaction','Secret blocking'),

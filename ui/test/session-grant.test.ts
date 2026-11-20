@@ -53,7 +53,7 @@ describe('which CLI session a turn runs in',()=>{
 });
 
 describe('the stored grant',()=>{
- const grant=(session:string,over:Partial<Grant>={}):Grant=>({v:1,project:'proj',session,profile:'investigate',files:['a.ts'],repo:false,diagrams:false,budgetUsd:0.5,confirmed:hex('a'),...over});
+ const grant=(session:string,over:Partial<Grant>={}):Grant=>({v:1,project:'proj',session,profile:'investigate',files:['a.ts'],repo:false,diagrams:false,confirmed:hex('a'),...over});
  it('is saved and read back, and clearGrant returns to the lowest profile',async()=>{
   const {index}=await open(),s=await index.create({mode:'chat',label:'a',note:'n.md'});
   await index.setGrant(s.id,grant(s.id));expect((await index.get(s.id))!.grant).toEqual(grant(s.id));
@@ -61,7 +61,7 @@ describe('the stored grant',()=>{
  });
  it('a malformed grant is refused when saved',async()=>{
   const {index}=await open(),s=await index.create({mode:'chat',label:'a',note:'n.md'});
-  await expect(index.setGrant(s.id,grant(s.id,{budgetUsd:99}))).rejects.toThrow();await expect(index.setGrant(s.id,grant(s.id,{confirmed:'nope'}))).rejects.toThrow();
+await expect(index.setGrant(s.id,grant(s.id,{confirmed:'nope'}))).rejects.toThrow();
   await expect(index.setGrant(s.id,{...grant(s.id),profile:'root' as never})).rejects.toThrow();
  });
  it('a damaged grant on disk drops the grant, never the conversation',async()=>{

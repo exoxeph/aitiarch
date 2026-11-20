@@ -20,7 +20,7 @@ import {ChatRuntime} from '../server/chat/runtime.ts';import {FakeChatProvider} 
 let dir:string;
 beforeEach(async()=>{dir=await mkdtemp(path.join(os.tmpdir(),'aitiarch-model-routing-'));vi.stubEnv('AITIARCH_CONFIG_DIR',dir);});
 afterEach(()=>vi.unstubAllEnvs());
-const input:TurnInput={question:'Synthetic question',notes:[],deadlineMs:3000,maxOutputBytes:2000,cap:{unit:'tokens',amount:1000}};
+const input:TurnInput={question:'Synthetic question',notes:[],deadlineMs:3000,maxOutputBytes:2000};
 const preferences=()=>createSetupHttp({dir,project:dir,ready:async()=>true,providers:[{
  id:'claude',path:'/synthetic/claude',version:'2.1.205',isolation:'metadata-compatible',
  code:'metadata_compatible',reason:'Synthetic metadata',roles:[],effort:true,effortCode:'help_flag_present',

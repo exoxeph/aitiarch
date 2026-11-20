@@ -101,14 +101,6 @@ it('denied path chips render hostile markup only as escaped text; generic denial
  expect(html).toContain('<code class="inv-target">&lt;img');expect(html).not.toContain('<img');expect(html).toContain('Denied: read not approved');
 });
 
-it('Investigate cost cap stops, clears approval and reports cost despite an always-failing ledger',async()=>{
- const t=await setup(),svc=t.service('inv-budget'),s=await svc.create('Synthetic',t.repo),plan=await svc.plan(s.id,0.25);await svc.confirm(s.id,plan.planHash);
- const write=vi.spyOn(LedgerStore.prototype,'append').mockRejectedValue(new Error('ledger unavailable')),warn=vi.spyOn(console,'warn').mockImplementation(()=>{});
- try{const r=await t.run(svc,s.id);expect(r.error).toMatchObject({code:'budget'});expect(r.complete).toBeUndefined();
-  expect((await t.calls())[0].args).toContain('0.25');await expect(svc.send(s.id,'Again',()=>{})).rejects.toThrow('plan_required');expect(await t.calls()).toHaveLength(1);
-  const usage=await svc.usage();expect(usage).toMatchObject({turns:1,costUsd:0.5});expect(renderToStaticMarkup(createElement(UsageView,{summary:{since:new Date().toISOString(),hourlyCap:2,providers:[],investigate:usage}}))).toContain('<td>$0.50</td>');expect(warn).toHaveBeenCalled();
- }finally{write.mockRestore();warn.mockRestore();}
-});
 it('Investigate reply survives a taken-over ledger lock with visible retry and later delivery',async()=>{
  const t=await setup(),svc=t.service(),{s}=await confirmed(svc,t.repo),write=vi.spyOn(LedgerStore.prototype,'append').mockRejectedValue(new Error('The ledger lock was taken over; nothing was written.')),log=vi.spyOn(console,'warn').mockImplementation(()=>{});
  try{const r=await t.run(svc,s.id);expect(r.error).toBeUndefined();expect(r.complete).toBeDefined();expect(write).toHaveBeenCalledTimes(2);expect(log).toHaveBeenCalledTimes(2);}
@@ -157,7 +149,7 @@ describe('investigation sessions',()=>{
   const t=await setup(),svc=t.service(),s=await svc.create('x',t.repo);
   await expect(svc.send(s.id,'q',()=>{})).rejects.toThrow('plan_required');
   const p=await svc.plan(s.id);
-  expect(p).toMatchObject({files:2,budgetUsd:0.5,turnLimit:40}); // 40 is the hidden safety backstop, not a limit shown to the user
+  expect(p).toMatchObject({files:2,turnLimit:40}); // 40 is the hidden safety backstop, not a limit shown to the user
   expect(p.excluded.join(' | ')).toMatch(/\.env/);expect(p.excluded.join(' | ')).toMatch(/notebook folder/); // in the words the plan card shows
   expect(p.excluded.join(' | ')).not.toMatch(/\bchat\b|\bruns\b|measurements|backups/); // those are notebook folder names, not repo rules
   await expect(svc.confirm(s.id,'0'.repeat(64))).rejects.toThrow('plan_changed');
@@ -172,7 +164,7 @@ describe('investigation sessions',()=>{
   await t.run(svc,s.id,'And sessions?');
   const [a,b]=await t.calls(),flag=(c:any,f:string)=>c.args[c.args.indexOf(f)+1];
   for(const c of [a,b]){
-   expect(flag(c,'--tools')).toBe('Read,Grep,Glob');expect(flag(c,'--permission-mode')).toBe('dontAsk');expect(flag(c,'--max-budget-usd')).toBe('0.50');expect(flag(c,'--setting-sources')).toBe('');
+   expect(flag(c,'--tools')).toBe('Read,Grep,Glob');expect(flag(c,'--permission-mode')).toBe('dontAsk');expect(flag(c,'--setting-sources')).toBe('');
    expect(c.args).toEqual(expect.arrayContaining(['--safe-mode','--strict-mcp-config','--disable-slash-commands']));expect(flag(c,'--disallowedTools')).toContain('Bash');
    expect(c.addendumOutsideCwd).toBe(true);expect(path.relative(t.repo,c.cwd).startsWith('..')).toBe(true);
   }
@@ -205,18 +197,6 @@ describe('investigation sessions',()=>{
   const events:InvestigateEvent[]=[];await svc.send(s.id,'q',e=>{events.push(e);if(e.type==='step')setTimeout(()=>svc.cancel(s.id),300);});
   const err=events.find(e=>e.type==='error') as Extract<InvestigateEvent,{type:'error'}>;
   expect(err.code).toBe('cancelled');expect(err.partial).toMatchObject({text:'',trail:[{text:'Let me check the router first.'},{step:0}]});
- });
- it('the cost cap is in the plan hash, is the one the run is launched with, and a stop on the cap needs a fresh confirmed plan before it continues the same session',async()=>{
-  const t=await setup(),svc=t.service('inv-budget'),s=await svc.create('x',t.repo);
-  const p1=await svc.plan(s.id),p2=await svc.plan(s.id,0.25);expect(p2.budgetUsd).toBe(0.25);expect(p2.planHash).not.toBe(p1.planHash);
-  await expect(svc.plan(s.id,0)).rejects.toThrow('invalid');await expect(svc.plan(s.id,50)).rejects.toThrow('invalid');
-  await svc.confirm(s.id,p2.planHash);
-  const stop=await t.run(svc,s.id);expect(stop.error?.code).toBe('budget');expect(stop.error?.partial?.text).toBe('');
-  const [first]=await t.calls();expect(first.args[first.args.indexOf('--max-budget-usd')+1]).toBe('0.25');expect(first.args).toContain('--session-id');
-  await expect(svc.send(s.id,'continue',()=>{})).rejects.toThrow('plan_required'); // the stop cleared the confirmation
-  const svc2=t.service('inv-ok'),p3=await svc2.plan(s.id,0.4);await svc2.confirm(s.id,p3.planHash);
-  const go=await t.run(svc2,s.id,'Please continue where you stopped.');expect(go.error).toBeUndefined();
-  const calls=await t.calls(),second=calls[1];expect(second.args).toContain('--resume');expect(second.args).not.toContain('--session-id');expect(second.args[second.args.indexOf('--max-budget-usd')+1]).toBe('0.40');
  });
  it('Cancel works before the CLI has started (while the copy syncs) and while it runs',async()=>{
   const t=await setup(),svc=t.service('inv-slow'),{s}=await confirmed(svc,t.repo);

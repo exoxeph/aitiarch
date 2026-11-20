@@ -6,7 +6,6 @@ export type NormalAnswerer='claude'|'codex'|'kiro';
 export type PipelineSafetyLabel='fenced'|'contained'|'host-gated';
 type Mode='plan'|'grill'|'explain';
 type Role='chat'|'think'|'ask'|'visualize'|'investigate'|'diagram';
-interface Cap {unit:'usd'|'tokens'|'credits';amount:number;deadlineMs:number}
 export interface PipelineConfig {
  normalAnswerer:NormalAnswerer;
  roles:Record<Role,PipelineProvider>;
@@ -16,9 +15,9 @@ export interface PipelineConfig {
  estimates:{bytesPerToken:number};
  invoked:{selectionCharacters:number;questionCharacters:number;noteBytes:number;decisionCount:number;decisionBytes:number;historyPairs:number;historyCharacters:number;messageCharacters:number};
  skills:{eachCharacters:number;totalCharacters:number};
- investigate:{budgetUsd:number;timeoutMs:number};
- conversation:{budgetUsd:number;carryTokenCap:number};
- council:{caps:Record<'claude'|'codex'|'kiro',Cap>;outputBytes:number};
+ investigate:{timeoutMs:number};
+ conversation:{carryTokenCap:number};
+ council:{deadlinesMs:Record<'claude'|'codex'|'kiro',number>;outputBytes:number};
  transport:{cliTimeoutMs:number;sessionTimeoutMs:number;planTimeoutMs:number;planHttpTimeoutMs:number;planHourlyCap:number};
  prompts:{invoked:{directAnswer:string;detail:string;length:string;structure:string;relation:string};chatLength:string;investigateStyle:string;skillDiagramStyle:string;
   personas:Record<Mode,{label:string;oneLine:string;instruction:string}>;grillMaxWords:number;grillMaxSentences:number;answerWordCap:number;explainMaxWords:number};
@@ -34,8 +33,8 @@ export const DEFAULT_PIPELINE_CONFIG=freeze({
  estimates:{bytesPerToken:3},
  invoked:{selectionCharacters:8000,questionCharacters:8000,noteBytes:65536,decisionCount:8,decisionBytes:24576,historyPairs:4,historyCharacters:8000,messageCharacters:1500},
  skills:{eachCharacters:24000,totalCharacters:48000},
- investigate:{budgetUsd:0.5,timeoutMs:300000},conversation:{budgetUsd:0.5,carryTokenCap:6000},
- council:{caps:{claude:{unit:'usd',amount:0.5,deadlineMs:60000},codex:{unit:'tokens',amount:40000,deadlineMs:60000},kiro:{unit:'credits',amount:0.1,deadlineMs:60000}},outputBytes:65536},
+ investigate:{timeoutMs:300000},conversation:{carryTokenCap:6000},
+ council:{deadlinesMs:{claude:60000,codex:60000,kiro:60000},outputBytes:65536},
  transport:{cliTimeoutMs:180000,sessionTimeoutMs:180000,planTimeoutMs:180000,planHttpTimeoutMs:30000,planHourlyCap:2},
  prompts:{
   invoked:{
@@ -59,7 +58,7 @@ export const DEFAULT_PIPELINE_CONFIG=freeze({
 
 /** Descriptive only. Enforcement remains in its existing code, never in editable data. */
 export const locked=freeze([
- {id:'permission_gate',description:'Approval, scope, grants and budget escalation checks remain mandatory.'},
+ {id:'permission_gate',description:'Approval, scope and grant checks remain mandatory.'},
  {id:'fence_flags',description:'Pinned CLI flags, versions, tool sets and isolation checks cannot be configured here.'},
  {id:'exclusion_lists',description:'Secrets, excluded files, roots and snapshot rules remain enforced in code.'},
  {id:'hard_prompt_rules',description:'Human-owned fields, untrusted-data handling, grounding and output contracts always win.'},
@@ -75,13 +74,12 @@ const ranges:Record<string,readonly [number,number]>={
  'estimates.bytesPerToken':[1,8],
  'invoked.selectionCharacters':[1,8000],'invoked.questionCharacters':[1,8000],'invoked.noteBytes':[1,65536],'invoked.decisionCount':[0,8],'invoked.decisionBytes':[1,24576],'invoked.historyPairs':[0,4],'invoked.historyCharacters':[0,8000],'invoked.messageCharacters':[1,1500],
  'skills.eachCharacters':[1,24000],'skills.totalCharacters':[1,48000],
- 'investigate.budgetUsd':[0.05,5],'investigate.timeoutMs':[1,300000],'conversation.budgetUsd':[0.05,5],'conversation.carryTokenCap':[1,6000],
- 'council.caps.claude.amount':[0.01,5],'council.caps.codex.amount':[1,100000],'council.caps.kiro.amount':[0.001,2],
- 'council.caps.claude.deadlineMs':[100,180000],'council.caps.codex.deadlineMs':[100,180000],'council.caps.kiro.deadlineMs':[100,180000],'council.outputBytes':[1,262144],
+ 'investigate.timeoutMs':[1,300000],'conversation.carryTokenCap':[1,6000],
+ 'council.deadlinesMs.claude':[100,180000],'council.deadlinesMs.codex':[100,180000],'council.deadlinesMs.kiro':[100,180000],'council.outputBytes':[1,262144],
  'transport.cliTimeoutMs':[1,180000],'transport.sessionTimeoutMs':[1,180000],'transport.planTimeoutMs':[1,180000],'transport.planHttpTimeoutMs':[1,30000],'transport.planHourlyCap':[1,100],
  'prompts.grillMaxWords':[1,120],'prompts.grillMaxSentences':[1,10],'prompts.answerWordCap':[1,240],'prompts.explainMaxWords':[1,EXPLAIN_PROSE_WORDS],
 };
-const fractional=new Set(['estimates.bytesPerToken','investigate.budgetUsd','conversation.budgetUsd','council.caps.claude.amount','council.caps.kiro.amount']);
+const fractional=new Set(['estimates.bytesPerToken']);
 export function validPipelineConfig(value:unknown):value is PipelineConfig{
  const check=(v:unknown,shape:unknown,path:string):boolean=>{
   if(typeof shape==='number'){const r=ranges[path];return !!r&&typeof v==='number'&&Number.isFinite(v)&&(fractional.has(path)||Number.isSafeInteger(v))&&v>=r[0]&&v<=r[1];}
@@ -105,8 +103,8 @@ export function validPipelineConfig(value:unknown):value is PipelineConfig{
 // An override file holds only the values the user changed. `effective` is the defaults with those values on top, and it is checked by the same validator as the defaults.
 const cloneConfig=<T>(v:T):T=>JSON.parse(JSON.stringify(v));
 const plain=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v)&&[Object.prototype,null].includes(Object.getPrototypeOf(v));
-// Older saved overrides may still carry these retired normal-chat spending settings.
-const retiredChatSettings=new Set(['chat.tokenBudget','chat.requestReserve','estimates.cacheReadWeight','estimates.replyAllowance','diagram.turnCapUsd']);
+// Older saved overrides may still carry these retired spending settings.
+const retiredSpendingSettings=new Set(['chat.tokenBudget','chat.requestReserve','estimates.cacheReadWeight','estimates.replyAllowance','diagram.turnCapUsd','investigate.budgetUsd','conversation.budgetUsd']);
 const lockedIds=new Set<string>(['locked',...locked.map(l=>l.id)]);
 const shown=(path:string)=>/^[\w.-]{1,80}$/.test(path)?path:'(unusual name)';
 export type OverrideFault='not_object'|'locked'|'unknown_key'|'invalid_value';
@@ -116,11 +114,26 @@ const fail=(fault:OverrideFault,path:string,message:string):OverrideResult=>({ok
  *  Rejects: anything that is not a plain object, a locked id at any depth, a key the defaults do not have, a value of the wrong type, and any value the validator refuses (out of range, above a hard maximum, unknown provider or mode). Messages name the setting, never the value. */
 export function applyOverrides(value:unknown):OverrideResult{
   if(!plain(value))return fail('not_object','','The overrides must be a JSON object.');
+  if(plain(value.council)&&Object.hasOwn(value.council,'caps')){
+    const {caps,...council}=value.council;
+    if(!plain(caps))return fail('invalid_value','council.caps','This setting needs an object.');
+    const deadlines:Record<string,unknown>=Object.create(null);
+    for(const [provider,old] of Object.entries(caps)){
+      if(!Object.hasOwn(DEFAULT_PIPELINE_CONFIG.council.deadlinesMs,provider))return fail('unknown_key','council.caps.'+provider,'This is not a setting.');
+      if(!plain(old))return fail('invalid_value','council.caps.'+provider,'This setting needs an object.');
+      for(const key of Object.keys(old)){
+        if(!['amount','unit','deadlineMs'].includes(key))return fail('unknown_key','council.caps.'+provider+'.'+key,'This is not a setting.');
+      }
+      if(Object.hasOwn(old,'deadlineMs'))deadlines[provider]=old.deadlineMs;
+    }
+    if(council.deadlinesMs===undefined||plain(council.deadlinesMs))council.deadlinesMs={...deadlines,...council.deadlinesMs};
+    value={...value,council};
+  }
   const leaves:{path:string[];value:number|string}[]=[];
   const walk=(over:Record<string,unknown>,base:Record<string,unknown>,path:string[]):OverrideResult|null=>{
     for(const key of Object.keys(over)){
       const at=[...path,key].join('.');
-      if(retiredChatSettings.has(at)||at==='diagram'&&plain(over[key])&&Object.keys(over[key]).every(k=>retiredChatSettings.has(at+'.'+k)))continue;
+      if(retiredSpendingSettings.has(at)||at==='diagram'&&plain(over[key])&&Object.keys(over[key]).every(k=>retiredSpendingSettings.has(at+'.'+k)))continue;
       if(lockedIds.has(key))return fail('locked',at,'This setting is locked in code and cannot be changed here.');
       if(!Object.hasOwn(base,key))return fail('unknown_key',at,'This is not a setting.');
       const shape=base[key],v=over[key];
@@ -134,7 +147,7 @@ export function applyOverrides(value:unknown):OverrideResult{
     }
     return null;
   };
-  const bad=walk(value,DEFAULT_PIPELINE_CONFIG as unknown as Record<string,unknown>,[]);if(bad)return bad;
+  const bad=walk(value as Record<string,unknown>,DEFAULT_PIPELINE_CONFIG as unknown as Record<string,unknown>,[]);if(bad)return bad;
   const withLeaves=(set:typeof leaves)=>{const next=cloneConfig(DEFAULT_PIPELINE_CONFIG) as unknown as Record<string,any>;for(const l of set){let o=next;for(const k of l.path.slice(0,-1))o=o[k];o[l.path.at(-1)!]=l.value;}return next as unknown as PipelineConfig;};
   for(const l of leaves)if(!validPipelineConfig(withLeaves([l])))return fail('invalid_value',l.path.join('.'),'This value is out of range or not allowed.');
   const effective=withLeaves(leaves);

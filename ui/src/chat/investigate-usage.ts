@@ -1,5 +1,5 @@
 // How Investigate's usage is worded, in one place: the chat footer, the Settings usage tab and the usage panel all use these. Investigate is shown on its own
-// and is never part of a chat's token budget (it has a dollar cap of its own, set on the plan card).
+// for passive reporting.
 import {formatTokens} from '../../shared/chat.ts';
 import type {InvestigateUsage} from '../../shared/usage.ts';
 

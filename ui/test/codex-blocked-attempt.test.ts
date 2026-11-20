@@ -8,7 +8,7 @@ import {CouncilService} from '../server/council.ts';import {SessionIndex} from '
 const real=(await readFile(path.resolve('test/fixtures/codex-blocked-attempt.jsonl'),'utf8')).split('\n').filter(Boolean).map(l=>JSON.parse(l));
 const [thread,blocked,started,answer,done]=real;
 const fixtureCli=path.resolve('test/fixtures/codex-replay-cli.mjs');
-const input:TurnInput={question:'Give one sentence on why plans beat guesses.',notes:[],deadlineMs:8000,maxOutputBytes:20000,cap:{unit:'tokens',amount:100000}};
+const input:TurnInput={question:'Give one sentence on why plans beat guesses.',notes:[],deadlineMs:8000,maxOutputBytes:20000};
 const dirs:string[]=[];afterEach(async()=>{for(const d of dirs.splice(0)){console.info('CLEANUP TARGET:',d);await rm(d,{recursive:true,force:true});}});
 async function run(events:any[]){const dir=await mkdtemp(path.join(os.tmpdir(),'aitiarch-codex-blocked-'));dirs.push(dir);const file=path.join(dir,'stream.jsonl');await writeFile(file,events.map(e=>JSON.stringify(e)).join('\n')+'\n');return runTurn(createCliAdapter({id:'codex',command:process.execPath,prefixArgs:[fixtureCli,file]}),input);}
 const errorWith=(message:string)=>({...blocked,item:{...blocked.item,message}});

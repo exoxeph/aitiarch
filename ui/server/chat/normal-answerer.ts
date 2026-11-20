@@ -36,7 +36,7 @@ export class NormalChat {
  constructor(o:NormalChat['o']){this.o=o;this.index=o.index;this.questions=o.questions;}
  async selection(){return this.o.routing?.();}
  private consent(conversation:string,provider:'codex'|'kiro',snapshot?:RequestSettingsSnapshot):NonNullable<ChatReview['normalPlan']>{
-  const deadlineMs=activePipelineConfig().council.caps[provider].deadlineMs;
+  const deadlineMs=activePipelineConfig().council.deadlinesMs[provider];
   const hash=createHash('sha256').update(JSON.stringify({scope:'normal-chat-notes',project:projectId(this.o.root),conversation,provider,deadlineMs,settings:snapshot?.contextKey('normal-chat')})).digest('hex');
   return {conversation,provider,deadlineMs,hash};
  }
@@ -77,5 +77,5 @@ export async function normalChatTurn(request:Request,adapters:readonly TurnAdapt
   const events=images?adapter.startImageTurn!(input,stop,images):adapter.startTurn(input,stop);
   for await(const e of events){if(e.type==='delta')options?.onTextDelta?.(e.text);yield e;}
  }};
- return runTurn(streaming,{question,notes:[],outputFormat:'assembled-chat',deadlineMs:options?.deadlineMs??config.council.caps[id].deadlineMs,maxOutputBytes:config.council.outputBytes},signal);
+ return runTurn(streaming,{question,notes:[],outputFormat:'assembled-chat',deadlineMs:options?.deadlineMs??config.council.deadlinesMs[id],maxOutputBytes:config.council.outputBytes},signal);
 }

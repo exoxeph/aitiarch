@@ -69,13 +69,13 @@ export interface LedgerEvent { id: string; inkId: string; requestId: string; not
   /** chat_started only: number and total size of reviewed, staged attachments. */
   images?:{count:number;bytes:number};
   /** chat_failed only: why a running request was stopped (a person pressing Stop, the server closing, a stream limit, the page going away, or a historical budget stop). Absent for other failures. */cause?:AbortCause|'budget_gate' }
-/** One conversation turn's profile and attachments, as counts: the conversation, the profile it ran at, how many files and notes it carried, whether the repo and how many diagrams, whether it started a fresh CLI session, and the Investigate budget if applicable. Older chat rows may also carry a budget. */
+/** One conversation turn's profile and attachments, as counts: the conversation, the profile it ran at, how many files and notes it carried, whether the repo and how many diagrams, whether it started a fresh CLI session, with an optional spending field in old rows. */
 export interface ConversationTurnAudit {session:string;profile:'notes'|'diagrams'|'investigate';files:number;notes:number;repo:boolean;diagrams:number;fresh:boolean;budgetUsd?:number}
 const countOf=(v:unknown,max:number)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<=max;
 export function validConversationTurn(c:unknown):c is ConversationTurnAudit{
  if(!c||typeof c!=='object'||Array.isArray(c))return false;const t=c as ConversationTurnAudit;
  return Object.keys(t).sort().join()===(t.budgetUsd===undefined?'diagrams,files,fresh,notes,profile,repo,session':'budgetUsd,diagrams,files,fresh,notes,profile,repo,session')&&typeof t.session==='string'&&/^[0-9a-f-]{36}$/.test(t.session)&&['notes','diagrams','investigate'].includes(t.profile)
-  &&countOf(t.files,50)&&countOf(t.notes,50)&&countOf(t.diagrams,200)&&typeof t.repo==='boolean'&&typeof t.fresh==='boolean'&&(t.budgetUsd===undefined?t.profile!=='investigate':typeof t.budgetUsd==='number'&&Number.isFinite(t.budgetUsd)&&t.budgetUsd>=0&&t.budgetUsd<=5);
+  &&countOf(t.files,50)&&countOf(t.notes,50)&&countOf(t.diagrams,200)&&typeof t.repo==='boolean'&&typeof t.fresh==='boolean'&&(t.budgetUsd===undefined||typeof t.budgetUsd==='number'&&Number.isFinite(t.budgetUsd)&&t.budgetUsd>=0&&t.budgetUsd<=5);
 }
 interface Ledger { v: 1; events: LedgerEvent[] }
 /** A file operation can fail for a moment on Windows (a scanner or another handle holds the file; one just removed is still delete-pending): EPERM, EBUSY and EACCES are tried again, briefly, and anything else is raised at once. */

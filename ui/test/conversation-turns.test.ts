@@ -50,7 +50,7 @@ async function setup(investigateSettings?:GateConfig['investigateSettings'], his
   else{const review=await runtime.review({id:'m-'+(++n),path:'plan.md',question:text,context:[{moduleId:'this-note',ids:['note']}],session:s.id});await runtime.send({reviewId:review.reviewId,confirmed:true},e=>events.push(e));}
   return {auth,events};
  };
- const approve=async(s:{id:string},attachments:unknown,budgetUsd?:number)=>{const input={conversation:s.id,attachments,hasDiagrams:false},plan=await gate.plan({...input,budgetUsd});return gate.approve({...input,budgetUsd,hash:plan.hash});};
+ const approve=async(s:{id:string},attachments:unknown)=>{const input={conversation:s.id,attachments,hasDiagrams:false},plan=await gate.plan(input);return gate.approve({...input,hash:plan.hash});};
  const chat=()=>index.create({mode:'chat',label:'Conversation',note:'plan.md'});
  return {notebook,repo,harness,index,gate,runtime,invest,calls,turn,approve,chat,store};
 }
@@ -63,8 +63,8 @@ describe('each profile gets exactly its flags and nothing more',()=>{
   const t=await setup(async()=>current),s=await t.chat(),att={repo:true};
   const plan=await t.gate.plan({conversation:s.id,attachments:att,hasDiagrams:false});
   const noop=()=>{};
-  const html=renderToStaticMarkup(createElement(PlanCard,{plan,busy:false,onApprove:noop,onCancel:noop,onReplan:noop}));
-  expect(html).toMatch(/Claude.*sonnet.*low.*Cost cap per message/);
+  const html=renderToStaticMarkup(createElement(PlanCard,{plan,busy:false,onApprove:noop,onCancel:noop}));
+  expect(html).toMatch(/Claude.*sonnet.*low/);
   await t.approve(s,att);
   await t.turn(s,'First reviewed question',att);
   await t.turn(s,'Second question',att);
@@ -75,7 +75,6 @@ describe('each profile gets exactly its flags and nothing more',()=>{
   const [first,resume,fresh]=await t.calls();
   expect([flag(first,'--model'),flag(resume,'--model'),flag(fresh,'--model')]).toEqual(['sonnet','sonnet','opus']);
   expect(flag(fresh,'--effort')).toBe('low');
-  expect(flag(fresh,'--max-budget-usd')).toBe('0.50');
   expect(flag(resume,'--resume')).toBe(flag(first,'--session-id'));
   expect(fresh.args).not.toContain('--resume');
   expect(fresh.addendum).toContain('First reviewed question');
@@ -86,14 +85,14 @@ describe('each profile gets exactly its flags and nothing more',()=>{
  it('notes only: no tools, nothing else',async()=>{
   const t=await setup(),s=await t.chat();await t.turn(s,'Where does the data live?');
   const [c]=await t.calls();
-  expect(flag(c,'--tools')).toBe('');for(const f of ['--allowedTools','--disallowedTools','--permission-mode','--max-budget-usd'])expect(c.args).not.toContain(f);
+  expect(flag(c,'--tools')).toBe('');for(const f of ['--allowedTools','--disallowedTools','--permission-mode'])expect(c.args).not.toContain(f);
   expect(c.args).toEqual(expect.arrayContaining(['--include-partial-messages','--safe-mode','--strict-mcp-config']));
  });
  it('files: Investigate flags at the granted cap, over a copy that holds only those files',async()=>{
   const t=await setup(),s=await t.chat(),att={files:['src/login.js']};
   await t.approve(s,att);const {events}=await t.turn(s,'How does login work?',att);
   const [c]=await t.calls();
-  expect(flag(c,'--tools')).toBe('Read,Grep,Glob');expect(flag(c,'--allowedTools')).toBe('Read(./**)');expect(flag(c,'--permission-mode')).toBe('dontAsk');expect(flag(c,'--max-budget-usd')).toBe('0.50');
+  expect(flag(c,'--tools')).toBe('Read,Grep,Glob');expect(flag(c,'--allowedTools')).toBe('Read(./**)');expect(flag(c,'--permission-mode')).toBe('dontAsk');
   expect(flag(c,'--disallowedTools')).toContain('Bash');
   expect(c.cwdFiles.map((f:any)=>f.name)).toEqual(['src']); // the folder it can read: no README.md, nothing else of the repo
   expect(c.addendum).toContain('- src/login.js');expect(c.stdin).toMatch(/^Attached this turn: src\/login\.js\n\nHow does login work\?$/);expect(c.stdin).not.toContain('sessions.get');
@@ -104,11 +103,6 @@ describe('each profile gets exactly its flags and nothing more',()=>{
   await t.approve(s,att);await t.turn(s,'Explain it',att);
   const [c]=await t.calls();
   expect(c.cwdFiles.map((f:any)=>f.name).sort()).toEqual(['README.md','src']);expect(c.addendum).toContain('start with them:\n- src/login.js');expect(c.stdin).toMatch(/^Attached this turn: the repo; start with src\/login\.js/);
- });
- it('the cost cap is the card\'s: raising it takes a new approval, and the CLI gets exactly that cap',async()=>{
-  const t=await setup(),s=await t.chat(),att={files:['src/login.js']};
-  await t.approve(s,att);await t.turn(s,'one',att);await t.approve(s,att,2);await t.turn(s,'two',att);
-  const [a,b]=await t.calls();expect(flag(a,'--max-budget-usd')).toBe('0.50');expect(flag(b,'--max-budget-usd')).toBe('2.00');
  });
 });
 
@@ -131,10 +125,10 @@ describe('nothing beyond the grant ever reaches the CLI',()=>{
  });
  it('a client that claims a profile or a cap gets neither: a notes turn stays tool-less',async()=>{
   const t=await setup(),s=await t.chat();
-  await t.turn(s,'hi',{profile:'investigate',budgetUsd:5,files:[],repo:false,tools:['Bash']});
-  const [c]=await t.calls();expect(flag(c,'--tools')).toBe('');expect(c.args).not.toContain('--max-budget-usd');
+  await t.turn(s,'hi',{profile:'investigate',files:[],repo:false,tools:['Bash']});
+  const [c]=await t.calls();expect(flag(c,'--tools')).toBe('');
  });
- it('a stop on the cost cap takes the grant away, so the next turn shows the card again',async()=>{
+ it('when the grant is cleared, the next turn shows the card again',async()=>{
   const t=await setup(),s=await t.chat(),att={files:['src/login.js']};
   await t.approve(s,att);expect((await t.index.get(s.id))!.grant).toBeDefined();
   await t.index.clearGrant(s.id);
@@ -157,7 +151,7 @@ describe('a profile change starts a fresh CLI session and carries the app\'s his
   expect(text).toContain('You: First café question\nAI: token=[SECRET]\n\nYou: Next question\nAI: Final answer.');
   expect(text).not.toMatch(/Omitted old turn|SYNTHETIC_SECRET/);
   expect(p.carryover!.bytes).toBe(Buffer.byteLength(text));
-  const noop=()=>{},html=renderToStaticMarkup(createElement(PlanCard,{plan:p,busy:false,onApprove:noop,onCancel:noop,onReplan:noop}));
+  const noop=()=>{},html=renderToStaticMarkup(createElement(PlanCard,{plan:p,busy:false,onApprove:noop,onCancel:noop}));
   expect(html).toContain('2 question-and-answer pairs');
   expect(html).toContain(`<pre>${text}</pre>`);
   await t.gate.approve({...input,hash:p.hash});
@@ -171,7 +165,7 @@ describe('a profile change starts a fresh CLI session and carries the app\'s his
   const t=await setup(undefined,async()=>pairs),s=await t.chat(),att={repo:true};
   await t.turn(s,'Earlier notes turn');
   const input={conversation:s.id,attachments:att,hasDiagrams:false},empty=await t.gate.plan(input);
-  const noop=()=>{},html=renderToStaticMarkup(createElement(PlanCard,{plan:empty,busy:false,onApprove:noop,onCancel:noop,onReplan:noop}));
+  const noop=()=>{},html=renderToStaticMarkup(createElement(PlanCard,{plan:empty,busy:false,onApprove:noop,onCancel:noop}));
   expect(html).toContain('Nothing carried over');
   pairs=[{question:'Earlier question',answer:'Earlier answer'}];
   await expect(t.gate.approve({...input,hash:empty.hash})).rejects.toMatchObject({code:'plan_changed'});
@@ -226,7 +220,7 @@ describe('the ledger records the profile and counts, never content',()=>{
   const t=await setup(),s=await t.chat(),att={files:['src/login.js']};
   await t.turn(s,'Where does the data live?');await t.approve(s,att);await t.turn(s,'How does login work?',att);
   const events=(await new LedgerStore(t.store.rootReal).read()).events.filter(e=>e.event==='conversation_turn');
-  expect(events.map(e=>e.conv)).toEqual([expect.objectContaining({profile:'notes',files:0,repo:false,fresh:false}),expect.objectContaining({profile:'investigate',files:1,repo:false,fresh:true,budgetUsd:0.5})]);
+  expect(events.map(e=>e.conv)).toEqual([expect.objectContaining({profile:'notes',files:0,repo:false,fresh:false}),expect.objectContaining({profile:'investigate',files:1,repo:false,fresh:true})]);
   const text=JSON.stringify(events);for(const x of ['src/login.js','login','Where does','sessions'])expect(text).not.toContain(x);
  });
 });

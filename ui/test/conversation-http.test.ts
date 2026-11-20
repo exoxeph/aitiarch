@@ -49,7 +49,7 @@ describe('the conversation API',()=>{
   try{
    const c=await s.conversation(),turn={conversationId:c.id,path:'plan.md',text:'How does login work?',attachments:{files:['src/login.js']}};
    const refused=await s.put('/api/conversation/turn',turn);expect(refused.status).toBe(409);
-   const body=await refused.json() as any;expect(body.error).toBe('plan_required');expect(body.plan).toMatchObject({profile:'investigate',needsApproval:true,budgetUsd:0.5});expect(body.plan.files).toEqual([{path:'src/login.js',ok:true}]);
+   const body=await refused.json() as any;expect(body.error).toBe('plan_required');expect(body.plan).toMatchObject({profile:'investigate',needsApproval:true});expect(body.plan.files).toEqual([{path:'src/login.js',ok:true}]);
    expect(await s.calls()).toEqual([]);
    const plan=await (await s.put('/api/conversation/plan',turn)).json() as any;
    expect((await s.put('/api/conversation/approve',{...turn,hash:'0'.repeat(64)})).status).toBe(409); // not the card the server computes
@@ -62,9 +62,9 @@ describe('the conversation API',()=>{
  it('the page can not choose its profile or cap: a turn that only carries a note runs tool-less whatever else it says',async()=>{
   const s=await server();
   try{
-   const c=await s.conversation(),res=await s.put('/api/conversation/turn',{conversationId:c.id,path:'plan.md',text:'Hello',attachments:{notes:['ideas.md']},profile:'investigate',budgetUsd:5,tools:['Bash']});
+   const c=await s.conversation(),res=await s.put('/api/conversation/turn',{conversationId:c.id,path:'plan.md',text:'Hello',attachments:{notes:['ideas.md']},profile:'investigate',tools:['Bash']});
    expect(res.status).toBe(200);const ev=await s.events(res);expect(ev.find(e=>e.type==='start')!.data).toMatchObject({profile:'notes'});
-   const [call]=await s.calls();expect(call.args[call.args.indexOf('--tools')+1]).toBe('');expect(call.args).not.toContain('--max-budget-usd');expect(call.stdin).toMatch(/^Open note: Plan/);
+   const [call]=await s.calls();expect(call.args[call.args.indexOf('--tools')+1]).toBe('');expect(call.stdin).toMatch(/^Open note: Plan/);
    expect(call.addendum).toContain('# Ideas'); // the attached note went with it, through the same filter
   }finally{await s.close();}
  });
@@ -94,7 +94,7 @@ describe('the conversation API',()=>{
    ] as const){
     const reply=await s.put(route,{...body,provider:'codex'});
     expect(reply.status,route).toBe(409);
-    expect(await reply.json()).toMatchObject({error:'investigate_unavailable',message:expect.stringContaining('snapshot-only reads')});
+    expect(await reply.json()).toMatchObject({error:'investigate_unavailable',message:expect.stringContaining('native snapshot-only read boundary')});
    }
    expect(await s.calls()).toEqual([]);
   }finally{await s.close();}

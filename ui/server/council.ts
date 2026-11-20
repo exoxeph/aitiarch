@@ -2,7 +2,7 @@ import {DEFAULT_PIPELINE_CONFIG as defaults,activePipelineConfig} from '../share
 import {randomUUID,createHash} from 'node:crypto';
 import type {Store} from './store.ts';import type {InkStore} from './ink-store.ts';import type {SessionIndex} from './harness/session-index.ts';import {projectId} from './harness/conversation.ts';
 import {LedgerStore,appendLedger} from './ledger-store.ts';import {contextModules} from './chat/context.ts';import {harnessDenied} from '../shared/harness.ts';import {normalizeAttachedPath} from '../shared/profile.ts';
-import {COUNCIL_DEFAULT_CAPS,validCouncilGrant,type CouncilGrant,type CouncilProvider,type CouncilCap} from '../shared/council.ts';
+import {validCouncilGrant,type CouncilGrant,type CouncilProvider} from '../shared/council.ts';
 import {runTurn,type TurnAdapter,type TurnResult} from './providers/turn.ts';import {redact} from './providers/index.ts';import {parseClaimsBlock,finishReply} from './chat/reply.ts';import {secretKinds} from './chat/secrets.ts';
 import {CouncilHistory,type CouncilRun} from './council-history.ts';import type {CouncilStreamEvent} from '../shared/council-stream.ts';
 import {CouncilAvailability,type AvailabilityCheck} from './providers/council-availability.ts';
@@ -11,7 +11,7 @@ import type {RequestSettingsSnapshot} from './providers/registry.ts';
 import {CONFIRM_CODEX_SKILLS,type CodexSkillConsent} from './providers/codex-skills.ts';
 import type {SkillBlock} from '../shared/instruction.ts';
 import {DEFAULT_SELECTION} from '../shared/model-settings.ts';
-interface CouncilInput {conversation:string;providers:CouncilProvider[];notes:string[];question:string;caps?:Partial<Record<CouncilProvider,CouncilCap>>;hash?:string}
+interface CouncilInput {conversation:string;providers:CouncilProvider[];notes:string[];question:string;hash?:string}
 const sha=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const requestKey=(b:CouncilInput,planHash:string,providerKey?:string)=>sha({conversation:b.conversation,providers:b.providers,notes:b.notes,question:b.question,planHash,providerKey});
 const unsigned=(g:CouncilGrant)=>{const {confirmed,...rest}=g;return rest;};
@@ -32,14 +32,12 @@ export class CouncilService {
  }
  private async clean(raw:unknown){
   if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('notes_only');const b=raw as CouncilInput;
-  if(Object.keys(b).some(k=>!['conversation','providers','notes','question','caps','hash'].includes(k)))throw Error('notes_only');
+  if(Object.keys(b).some(k=>!['conversation','providers','notes','question','hash'].includes(k)))throw Error('notes_only');
   const session=await this.o.index.get(b.conversation);if(!session)throw Error('invalid_conversation');
   if(typeof b.question!=='string'||!b.question.trim()||b.question.length>2000||!Array.isArray(b.providers)||!b.providers.length||b.providers.length>3||new Set(b.providers).size!==b.providers.length||b.providers.some(id=>!['claude','codex','kiro'].includes(id))||!Array.isArray(b.notes)||b.notes.length>8||b.notes.some(n=>!normalizeAttachedPath(n)||!n.endsWith('.md')))throw Error('notes_only');
   if(b.notes.some(n=>harnessDenied(n)))throw Error('protected_note');
-  const caps=Object.fromEntries(b.providers.slice().sort().map(id=>[id,b.caps?.[id]??COUNCIL_DEFAULT_CAPS[id]]));
-  if(b.caps&&Object.keys(b.caps).some(k=>!b.providers.includes(k as CouncilProvider)))throw Error('invalid_cap');
-  const grant:CouncilGrant={v:1,profile:'council',project:this.project,session:session.id,providers:b.providers.slice().sort(),caps,confirmed:'0'.repeat(64)};
-  if(!validCouncilGrant(grant))throw Error('invalid_cap');
+  const deadlinesMs=Object.fromEntries(b.providers.slice().sort().map(id=>[id,activePipelineConfig().council.deadlinesMs[id]]));
+  const grant:CouncilGrant={v:1,profile:'council',project:this.project,session:session.id,providers:b.providers.slice().sort(),deadlinesMs,confirmed:'0'.repeat(64)};
   // Exactly the chat note module's path confinement, limits, preview and redaction. No transcript/thread/file/repo module can be requested.
   const sources=[] as {id:string;label:string;text:string}[];
   for(const [i,n]of b.notes.entries()){
@@ -57,9 +55,9 @@ export class CouncilService {
   const settingsKeys=Object.fromEntries(grant.providers.flatMap(id=>{const p=selection(id),chosen=p&&!('available' in p)?p.selection??DEFAULT_SELECTION:DEFAULT_SELECTION,executable=snapshot?.settings.providers[id].executable??null;return chosen.model!==null||chosen.effort!==null||executable!==null||participants?[[id,sha({chosen,executable,participants})]]:[];}));
   if(Object.keys(settingsKeys).length)grant.settingsKeys=settingsKeys;
   const verified=have&&validCouncilGrant(have)&&have.project===this.project&&have.session===session.id&&sha(unsigned(have))===have.confirmed;
-  const covered=verified&&grant.providers.every(id=>have.providers.includes(id)&&have.settingsKeys?.[id]===grant.settingsKeys?.[id]&&have.caps[id]!.unit===grant.caps[id]!.unit&&have.caps[id]!.amount>=grant.caps[id]!.amount&&have.caps[id]!.deadlineMs>=grant.caps[id]!.deadlineMs);
+  const covered=verified&&grant.providers.every(id=>have.providers.includes(id)&&have.settingsKeys?.[id]===grant.settingsKeys?.[id]&&have.deadlinesMs[id]!>=grant.deadlinesMs[id]!);
   const eligibility=snapshot?.council();
-  return {profile:'council' as const,conversation:session.id,providers:grant.providers.map(id=>{const selected=selection(id);return {id,safetyLabel:selected&&!('available' in selected)?selected.safetyLabel:this.o.adapters.find(a=>a.id===id)?.safetyLabel??defaults.safetyLabels[id],...(selected&&'available' in selected?{available:false,reason:selected.reason}:{}),selection:selected&&!('available' in selected)?selected.selection??DEFAULT_SELECTION:DEFAULT_SELECTION,cap:grant.caps[id],metering:'after-turn; deadline is hard'};}),tools:[] as string[],notesOnly:true,needsApproval:!covered,...(eligibility&&!eligibility.available?{reason:eligibility.reason}:!covered?{reason:'Re-approve the Council plan. A provider grant may have been revoked after reported usage exceeded its cap.'}:{}),hash:sha(unsigned(grant)),grant};
+  return {profile:'council' as const,conversation:session.id,providers:grant.providers.map(id=>{const selected=selection(id);return {id,safetyLabel:selected&&!('available' in selected)?selected.safetyLabel:this.o.adapters.find(a=>a.id===id)?.safetyLabel??defaults.safetyLabels[id],...(selected&&'available' in selected?{available:false,reason:selected.reason}:{}),selection:selected&&!('available' in selected)?selected.selection??DEFAULT_SELECTION:DEFAULT_SELECTION,deadlineMs:grant.deadlinesMs[id]!};}),tools:[] as string[],notesOnly:true,needsApproval:!covered,...(eligibility&&!eligibility.available?{reason:eligibility.reason}:!covered?{reason:'Review and approve the Council plan.'}:{}),hash:sha(unsigned(grant)),grant};
  }
  async review(raw:unknown){
   const snapshot=await this.o.routing?.(),plan=await this.plan(raw,snapshot),b=raw as CouncilInput;
@@ -80,7 +78,7 @@ export class CouncilService {
   const snapshot=await this.o.routing?.();
   if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('notes_only');
   const {skillReviewId,confirmSkills,...frozen}=structuredClone(raw) as CouncilInput&{skillReviewId?:string;confirmSkills?:boolean};
-  const {b,grant,sources,question}=await this.clean(frozen),plan=await this.plan(frozen,snapshot);
+  const {b,sources,question}=await this.clean(frozen),plan=await this.plan(frozen,snapshot);
   if(plan.needsApproval)throw Error('plan_required');
   if(snapshot?.currentProviderKey&&snapshot.providerKey)for(const id of b.providers){if(snapshot.providerKey(id)!==await snapshot.currentProviderKey(id))throw Error('plan_changed');}
   let skillBlock:SkillBlock|undefined;
@@ -103,17 +101,16 @@ export class CouncilService {
   try{await save();for(const provider of b.providers)emit?.({type:'provider_start',provider,run:structuredClone(run)});
   const results=await Promise.all(b.providers.map(async id=>{
    const selected=snapshot?.resolveParticipant(id),denied=selected&&'available' in selected?selected:undefined;
-   const cap=grant.caps[id]!,adapter=selected&&!('available' in selected)?selected.createToollessAdapter():snapshot?undefined:this.o.adapters.find(a=>a.id===id);let result:TurnResult=adapter?await runTurn(adapter,{question,notes:sources,...(id==='codex'&&skillBlock?{skills:skillBlock}:{}),cap,deadlineMs:cap.deadlineMs,maxOutputBytes:activePipelineConfig().council.outputBytes},controller.signal):{provider:id,safetyLabel:defaults.safetyLabels[id],status:'unavailable',answer:'',usage:[],durationMs:0,code:denied?.code??'not_configured',...(denied?{message:denied.reason}:{})};
+   const adapter=selected&&!('available' in selected)?selected.createToollessAdapter():snapshot?undefined:this.o.adapters.find(a=>a.id===id);let result:TurnResult=adapter?await runTurn(adapter,{question,notes:sources,...(id==='codex'&&skillBlock?{skills:skillBlock}:{}),deadlineMs:plan.grant.deadlinesMs[id]!,maxOutputBytes:activePipelineConfig().council.outputBytes},controller.signal):{provider:id,safetyLabel:defaults.safetyLabels[id],status:'unavailable',answer:'',usage:[],durationMs:0,code:denied?.code??'not_configured',...(denied?{message:denied.reason}:{})};
    if(result.status==='ok'){
     const block=parseClaimsBlock(result.answer);const reply=finishReply({text:result.answer,legacy:false},{note:sources[0]?.text??'',selection:'',decisions:sources.slice(1).map(s=>({id:s.id,text:s.text}))},text=>createHash('sha256').update(text).digest('hex'),redact);
     const invalid=block.block==='missing'||block.block==='malformed'||!reply.body.trim()||!!reply.citation||reply.claims.some(c=>c.status!=='found')||secretKinds(reply.body).length>0;
     if(invalid)result={...result,status:'error',answer:'',code:'answer_validation'};else result={...result,answer:redact(reply.body)};
    }
    // Revoke before publishing; ledger availability never grants another turn.
-   if(result.overCap)await this.o.index.clearCouncilProvider(b.conversation,id);
    const version=adapter?.status?.().version,key=b.conversation+':'+id;
    if(id==='codex'&&version&&version!=='unknown'&&!this.versionsLogged.has(key)){const saved=await appendLedger(this.o.ledger,{id:randomUUID(),inkId:b.conversation,requestId:randomUUID(),note:'',event:'cli_version',at:new Date().toISOString(),cli:{provider:'codex',session:b.conversation,version}});if(saved)this.versionsLogged.add(key);else ledgerUnavailable=true;}
-   const saved=await appendLedger(this.o.ledger,{id:randomUUID(),inkId:b.conversation,requestId:randomUUID(),note:'',event:'council_turn',at:new Date().toISOString(),council:{provider:id,status:result.status,usage:result.usage,durationMs:Math.round(result.durationMs),...(result.overCap?{overCap:true}:{}),...(result.blockedAttempts?{blockedAttempts:result.blockedAttempts}:{})}});if(!saved)ledgerUnavailable=true;
+   const saved=await appendLedger(this.o.ledger,{id:randomUUID(),inkId:b.conversation,requestId:randomUUID(),note:'',event:'council_turn',at:new Date().toISOString(),council:{provider:id,status:result.status,usage:result.usage,durationMs:Math.round(result.durationMs),...(result.blockedAttempts?{blockedAttempts:result.blockedAttempts}:{})}});if(!saved)ledgerUnavailable=true;
    run.results=b.providers.flatMap(p=>p===id?[result]:run.results.filter(r=>r.provider===p));await save();emit?.({type:'provider_result',runId:run.id,result});return result;
   }));
    run.finishedAt=new Date().toISOString();await save();emit?.({type:'done',runId:run.id,finishedAt:run.finishedAt,ledgerUnavailable,historyUnavailable,pruned});

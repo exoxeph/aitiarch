@@ -52,7 +52,7 @@ export class ProviderReviews {
   const current=await this.selection();let freshKey:string|undefined;
   try{freshKey=await current?.currentContextKey?.(this.role);}catch{throw staleReview();}
   if(!current||Date.now()-review.created>600000||review.contextKey!==current.contextKey||review.contextKey!==freshKey||review.provider.id!==current.provider.id)throw staleReview();
-  if(review.deadlineMs!==undefined&&review.deadlineMs!==activePipelineConfig().council.caps.codex.deadlineMs)throw staleReview();
+  if(review.deadlineMs!==undefined&&review.deadlineMs!==activePipelineConfig().council.deadlinesMs.codex)throw staleReview();
   if(review.images&&!current.imageSupport.available)throw staleReview();
   if(review.skillKey!==undefined){
    if(!this.skills)throw staleReview();
@@ -60,7 +60,7 @@ export class ProviderReviews {
   }
  }
  issue(selected:NonNullable<Awaited<ReturnType<ProviderReviews['selection']>>>,fingerprint:string,packet:unknown,images?:ReviewedImageManifest,skills?:{key?:string;skills:ReviewedCodexSkill[]}){
-  const id=images?.sendId??randomUUID(),deadlineMs=selected.provider.id==='codex'?activePipelineConfig().council.caps.codex.deadlineMs:undefined;
+  const id=images?.sendId??randomUUID(),deadlineMs=selected.provider.id==='codex'?activePipelineConfig().council.deadlinesMs.codex:undefined;
   for(const [key,value] of this.reviews)if(Date.now()-value.created>600000)this.reviews.delete(key);
   if(this.reviews.size>=100)this.reviews.delete(this.reviews.keys().next().value!);
   this.reviews.set(id,{created:Date.now(),fingerprint,packet:JSON.stringify(packet),contextKey:selected.contextKey,provider:selected.provider,deadlineMs,...(images?{images:structuredClone(images)}:{}),skillKey:skills?.key});

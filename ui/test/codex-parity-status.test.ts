@@ -10,7 +10,7 @@ import {defaultMachineSetup} from '../shared/setup.ts';
 import type {TurnAdapter} from '../server/providers/turn.ts';
 import {claudeHelp,codexHelp} from './fixtures/cli-help.ts';
 
-const reason="Codex CLI help does not establish snapshot-only reads or a pre-turn budget ceiling equivalent to Claude's Investigate cap.";
+const reason="Codex CLI help does not establish a native snapshot-only read boundary.";
 const descriptor=(id:'codex'|'claude')=>descriptorFromAdapter({id,label:id} as TurnAdapter,{
  detect:async()=>({available:true,reason:null}),bridges:{'investigate-read':true},
 });
@@ -68,11 +68,10 @@ describe('Codex Investigate parity status',()=>{
   options.runner=async(file,args,opts)=>{
    const output=await runner(file,args,opts);
    return file.endsWith('codex')&&args[0]==='exec'?output+
-    '\n  --input-scope <DIR>  Enforce snapshot-only reads.\n  --run-budget <USD>  Enforce a pre-turn billed USD ceiling.':output;
+    '\n  --input-scope <DIR>  Enforce snapshot-only reads.':output;
   };
   const report=await doctor(options);
-  expect(formatDoctor(report)).toContain('Codex Investigate: untested');
-  expect(formatDoctor(report)).toContain(reason);
+  expect(formatDoctor(report)).toContain('Codex Investigate: untested; the native snapshot-only read boundary still needs runtime verification.');
   expect(report.providers.find(item=>item.id==='codex')).toMatchObject({investigateHelp:'untested'});
   expect(report.providers.find(item=>item.id==='codex')?.roles).not.toContain('investigate-read');
  });

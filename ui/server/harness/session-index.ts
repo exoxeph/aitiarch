@@ -84,10 +84,10 @@ export class SessionIndex {
  }
  rename(id:string,label:string){const clean=cleanLabel(label);if(!clean)return Promise.reject(new SessionIndexError('Invalid label.'));
   return this.change(all=>{const s=all.find(x=>x.id===id);if(!s)throw new SessionIndexError('No such session.');s.label=clean;return {...s};});}
- /** The user confirmed this investigation's scope and cost plan (by its hash). */
- confirm(id:string,planHash:string,budgetUsd?:number,settingsKey?:string,historyHash?:string){if(!/^[0-9a-f]{64}$/.test(planHash)||![settingsKey,historyHash].every(key=>key===undefined||/^[0-9a-f]{64}$/.test(key))||budgetUsd!==undefined&&!(budgetUsd>0&&budgetUsd<=5))return Promise.reject(new SessionIndexError('Invalid plan.'));
-  return this.change(all=>{const s=all.find(x=>x.id===id);if(!s||s.mode!=='investigate')throw new SessionIndexError('No such investigation.');s.confirmed=planHash;s.investigateSettingsKey=settingsKey;s.investigateHistoryHash=historyHash;if(budgetUsd!==undefined)s.budgetUsd=budgetUsd;return {...s};});}
- /** A run stopped on its cost cap or its safety backstop: the next turn needs a fresh confirmed plan. Persisted, so it also holds after a restart. */
+ /** The user confirmed this investigation's plan by its hash. */
+ confirm(id:string,planHash:string,settingsKey?:string,historyHash?:string){if(!/^[0-9a-f]{64}$/.test(planHash)||![settingsKey,historyHash].every(key=>key===undefined||/^[0-9a-f]{64}$/.test(key)))return Promise.reject(new SessionIndexError('Invalid plan.'));
+  return this.change(all=>{const s=all.find(x=>x.id===id);if(!s||s.mode!=='investigate')throw new SessionIndexError('No such investigation.');s.confirmed=planHash;s.investigateSettingsKey=settingsKey;s.investigateHistoryHash=historyHash;return {...s};});}
+ /** A run stopped on its turn limit: the next turn needs a fresh confirmed plan. Persisted, so it also holds after a restart. */
  unconfirm(id:string){return this.change(all=>{const s=all.find(x=>x.id===id);if(!s)throw new SessionIndexError('No such session.');delete s.confirmed;return {...s};});}
  /** Forgets a session. Its CLI transcript is removed separately (transcripts.ts). */
  remove(id:string){return this.change(async all=>{const i=all.findIndex(x=>x.id===id);if(i<0)throw new SessionIndexError('No such session.');await removeCouncilHistory(this.dir,id);const [s]=all.splice(i,1);return s;});}
@@ -105,13 +105,11 @@ export class SessionIndex {
   if(!validGrantShape(grant))return Promise.reject(new SessionIndexError('Invalid grant.'));
   return this.change(all=>{const s=all.find(x=>x.id===id);if(!s)throw new SessionIndexError('No such session.');s.grant={...grant,files:[...grant.files]};return {...s};});
  }
- /** Reduce an approved grant after after-turn usage exceeds its cap. Other providers retain only their already-approved rights. */
- clearCouncilProvider(id:string,provider:string){return this.change(all=>{const s=all.find(x=>x.id===id);if(!s)throw new SessionIndexError('No such session.');const g=s.councilGrant;if(g){g.providers=g.providers.filter(p=>p!==provider);delete g.caps[provider as keyof typeof g.caps];if(g.settingsKeys)delete g.settingsKeys[provider as keyof typeof g.settingsKeys];if(!g.providers.length)delete s.councilGrant;else{const {confirmed,...rest}=g;g.confirmed=createHash('sha256').update(JSON.stringify(rest)).digest('hex');}}return {...s};});}
  setCouncilGrant(id:string,grant:CouncilGrant){
   if(!validCouncilGrant(grant))return Promise.reject(new SessionIndexError('Invalid council grant.'));
   return this.change(all=>{const s=all.find(x=>x.id===id);if(!s)throw new SessionIndexError('No such session.');s.councilGrant=structuredClone(grant);return {...s};});
  }
- /** Back to the lowest profile (a run stopped on its cost cap or the safety backstop, or the grant was refused): the next turn that needs more shows the card again. */
+ /** Back to the lowest profile (a run stopped on its turn limit, or the grant was refused): the next turn that needs more shows the card again. */
  clearGrant(id:string){return this.change(all=>{const s=all.find(x=>x.id===id);if(!s)throw new SessionIndexError('No such session.');delete s.grant;delete s.confirmed;return {...s};});}
  /**
   * Which CLI session a turn at this profile runs in. The CLI files a session under its working folder and keeps its tools for life, so only a session that

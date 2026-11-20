@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef} from 'react';
 import type {ConversationPlan} from '../../server/harness/conversation.ts';
 import type {CopyExclusions} from '../../shared/harness.ts';
 import {reviewDiagramsText,withheldText} from './diagram-words.ts';
@@ -7,17 +7,15 @@ import {ReviewedHistory} from './ReviewedHistory.tsx';
 import {selectionLabel} from '../../shared/model-settings.ts';
 
 /**
- * The scope and cost card of a conversation, in the Investigate card's look: what Claude may do, the repo and the files (each refused one with its reason), the diagrams that are withheld
- * and why, the cost cap (editable: changing it asks the server for the card again), and whether earlier context is carried over. Approve sends back exactly the card the server computed.
+ * The scope card of a conversation, in the Investigate card's look: what Claude may do, the repo and the files (each refused one with its reason), the diagrams that are withheld
+ * and why, and whether earlier context is carried over. Approve sends back exactly the card the server computed.
  */
-export function PlanCard({plan,resume,busy,onApprove,onReplan,onCancel}:{plan:ConversationPlan&{excludedFromCopy?:CopyExclusions};resume?:boolean;busy:boolean;onApprove:()=>void;onReplan:(budgetUsd:number)=>void;onCancel:()=>void}){
- const [cap,setCap]=useState(plan.budgetUsd?.toFixed(2)??''),approve=useRef<HTMLButtonElement>(null);
- useEffect(()=>{setCap(plan.budgetUsd?.toFixed(2)??'');},[plan.hash]);
+export function PlanCard({plan,resume,busy,onApprove,onCancel}:{plan:ConversationPlan&{excludedFromCopy?:CopyExclusions};resume?:boolean;busy:boolean;onApprove:()=>void;onCancel:()=>void}){
+ const approve=useRef<HTMLButtonElement>(null);
  useEffect(()=>{approve.current?.focus();},[plan.hash]);
- const value=Number(cap),capChanged=plan.budgetUsd!==undefined&&Number.isFinite(value)&&Math.abs(value-plan.budgetUsd)>0.0001,capOk=value>=0.05&&value<=5;
  const refused=plan.files.filter(f=>!f.ok),readable=plan.files.filter(f=>f.ok);
  const nothingToRead=plan.profile==='investigate'&&!plan.attachments.repo&&readable.length===0;
- const blocked=capChanged||refused.length>0||nothingToRead||busy;
+ const blocked=refused.length>0||nothingToRead||busy;
  return <div className="inv-plan chat-plan" role="group" aria-label="Plan for this conversation" data-profile={plan.profile} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();onCancel();}}}>
   <h3>{resume?'Before it continues':plan.profile==='diagrams'?'Before Claude opens diagrams':'Before Claude reads the repo'}</h3>
   <dl>
@@ -28,11 +26,6 @@ export function PlanCard({plan,resume,busy,onApprove,onReplan,onCancel}:{plan:Co
    {plan.openDiagrams&&plan.openDiagrams.length>0&&<><dt>Diagrams</dt><dd className="chat-plan-diagrams" data-plan="diagrams">{reviewDiagramsText({diagrams:plan.openDiagrams})}. It opens one only when your question needs it.</dd></>}
    {plan.withheldDiagrams&&plan.withheldDiagrams.items.length>0&&<><dt>Withheld</dt><dd><ul className="chat-plan-withheld">{plan.withheldDiagrams.items.map(d=><li key={d.n} data-diagram={d.n} data-status="withheld">{withheldText({n:d.n,title:d.title,why:d.why??plan.withheldDiagrams!.reason??'withheld'})}</li>)}</ul></dd></>}
    {plan.investigateSettings&&<><dt>Provider and settings</dt><dd data-plan="settings">Claude · {selectionLabel(plan.investigateSettings)}{plan.investigateSettings.notice&&<p role="status">{plan.investigateSettings.notice}</p>}</dd></>}
-   {plan.budgetUsd!==undefined&&<><dt><label htmlFor="chat-plan-cap">Cost cap per message</label></dt>
-   <dd className="inv-cap"><span aria-hidden="true">$</span><input id="chat-plan-cap" type="number" inputMode="decimal" min="0.05" max="5" step="0.05" value={cap} onChange={e=>setCap(e.target.value)}
-     onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();if(capChanged&&capOk)onReplan(value);}}}/>
-    <button type="button" className="chat-ctl" disabled={!capChanged||!capOk||busy} onClick={()=>onReplan(value)}>Update the plan</button>
-    {capChanged&&<span className="inv-cap-note" role="status"> Update the plan to apply this cap, then approve.</span>}</dd></>}
   </dl>
   {plan.carryover ? <div data-plan="carried">{plan.carryover.text
    ? <ReviewedHistory key={plan.hash} text={plan.carryover.text}

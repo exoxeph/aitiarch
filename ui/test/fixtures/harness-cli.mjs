@@ -39,8 +39,8 @@ if (args[args.indexOf('--tools') + 1] === 'Read,Grep,Glob') { // an investigatio
     out({ type: 'result', subtype: 'success', is_error: false, result: final, num_turns: 2, total_cost_usd: 0.01, usage: { input_tokens: 10, output_tokens: 20 }, permission_denials: [] }); process.exit(0);
   }
   if (kind === 'inv-notail') { textBlock('Let me check the router first. '); tool('z1', 'tz1', 'Glob', { pattern: '**/*.js' }); done('tz1', 'src/login.js'); await new Promise((r) => setTimeout(r, 20000)); }
-  if (kind === 'inv-budget') { textBlock('Reading the code. '); tool('b1', 'tb1', 'Read', { file_path: path.join(process.cwd(), 'src', 'login.js') }); done('tb1', '3 const sessions = new Map();');
-    out({ type: 'result', subtype: 'error_max_budget_usd', is_error: true, result: '', num_turns: 2, total_cost_usd: 0.5, permission_denials: [] }); process.exit(0); }
+  if (kind === 'inv-provider-error') { textBlock('Reading the code. '); tool('b1', 'tb1', 'Read', { file_path: path.join(process.cwd(), 'src', 'login.js') }); done('tb1', '3 const sessions = new Map();');
+    out({ type: 'result', subtype: 'error_during_execution', is_error: true, result: '', num_turns: 2, total_cost_usd: 0.5, permission_denials: [] }); process.exit(0); }
   if (kind === 'inv-slow') await new Promise((r) => setTimeout(r, 20000)); // long enough to cancel
   if (kind === 'inv-denial-reasons') {
     for (const [i, target, reason] of [[0, 'outside-example.txt', 'outside the approved folder'], [1, '.env', 'secret file excluded']]) {

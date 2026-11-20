@@ -84,9 +84,9 @@ describe('GET /api/pipeline-config',()=>{
 describe('PUT /api/pipeline-config',()=>{
  it('saves valid overrides (only what differs from the defaults), returns the effective config, and never writes a project list',async()=>{
   await withServer(async(s,dir)=>{
-   const res=await putOverrides(s,{chat:{questionCharacters:500,sources:8},prompts:{answerWordCap:100},council:{caps:{codex:{amount:30000}}}}),body=await res.json();
-   expect(res.status).toBe(200);expect(body.overrides).toEqual({chat:{questionCharacters:500},prompts:{answerWordCap:100},council:{caps:{codex:{amount:30000}}}}); // sources:8 is the default and is not stored
-   expect(body.effective.chat.questionCharacters).toBe(500);expect(body.effective.chat.sources).toBe(8);expect(body.effective.council.caps.codex.amount).toBe(30000);expect(body.effective.council.caps.codex.unit).toBe('tokens');
+   const res=await putOverrides(s,{chat:{questionCharacters:500,sources:8},prompts:{answerWordCap:100},council:{deadlinesMs:{codex:30000}}}),body=await res.json();
+   expect(res.status).toBe(200);expect(body.overrides).toEqual({chat:{questionCharacters:500},prompts:{answerWordCap:100},council:{deadlinesMs:{codex:30000}}}); // sources:8 is the default and is not stored
+   expect(body.effective.chat.questionCharacters).toBe(500);expect(body.effective.chat.sources).toBe(8);expect(body.effective.council.deadlinesMs.codex).toBe(30000);
    expect(await files(dir)).toEqual([PIPELINE_CONFIG_FILE]);
    expect(JSON.parse(await readFile(path.join(dir,PIPELINE_CONFIG_FILE),'utf8'))).toEqual({version:1,overrides:body.overrides});
    expect((await (await s.call('GET','/api/pipeline-config')).json()).effective).toEqual(body.effective);
@@ -133,10 +133,10 @@ describe('PUT /api/pipeline-config',()=>{
   ['a different provider for a role (no provider switch yet)',{roles:{chat:'codex'}},422,'provider_switch'],['a loosened safety label',{safetyLabels:{codex:'fenced'}},422,'locked'],
   ['a number below its range',{chat:{questionCharacters:0}},422,'invalid_value'],['a number above its range',{chat:{sources:9}},422,'invalid_value'],
   ['a timeout above the hard maximum',{transport:{cliTimeoutMs:180001}},422,'invalid_value'],
-  ['a budget above the cap',{conversation:{budgetUsd:5.01}},422,'invalid_value'],['a fraction where a whole number is needed',{chat:{sources:2.5}},422,'invalid_value'],
+  ['a fraction where a whole number is needed',{chat:{sources:2.5}},422,'invalid_value'],
   ['a string for a number',{chat:{sources:'3'}},422,'invalid_value'],['a number for a mode',{personaModes:{chat:1}},422,'invalid_value'],['an unknown mode',{personaModes:{chat:'rant'}},422,'invalid_value'],
   ['an empty prompt',{prompts:{chatLength:'   '}},422,'invalid_value'],['a prompt over its length',{prompts:{chatLength:'x'.repeat(12001)}},422,'invalid_value'],
-  ['a section where a number is needed',{chat:{sources:{a:1}}},422,'invalid_value'],['a relabelled usage unit',{council:{caps:{codex:{unit:'usd'}}}},422,'invalid_value'],
+  ['a section where a number is needed',{chat:{sources:{a:1}}},422,'invalid_value'],
   ['a locked id',{permission_gate:{enabled:false}},403,'locked'],['a locked id inside a section',{chat:{redaction:1}},403,'locked'],['the locked list itself',{locked:[]},403,'locked'],
   ['an array',[1],422,'not_object'],['null',null,422,'not_object'],['a string',"x",422,'not_object'],
  ];
@@ -178,13 +178,13 @@ describe('POST /api/pipeline-config/reset',()=>{
  });
 });
 
-it('loads older overrides with retired chat caps while keeping supported settings',async()=>{
+it('loads older overrides with retired spending settings while keeping supported settings',async()=>{
  const dir=await temp(),file=path.join(dir,PIPELINE_CONFIG_FILE);
- const saved=JSON.stringify({version:1,overrides:{chat:{tokenBudget:1200,requestReserve:400,rollingRequestCap:3},estimates:{cacheReadWeight:0.5,replyAllowance:700},diagram:{turnCapUsd:0.25},investigate:{budgetUsd:0.2},normalAnswerer:'codex'}});
+ const saved=JSON.stringify({version:1,overrides:{chat:{tokenBudget:1200,requestReserve:400,rollingRequestCap:3},estimates:{cacheReadWeight:0.5,replyAllowance:700},diagram:{turnCapUsd:0.25},investigate:{budgetUsd:0.2,timeoutMs:200000},conversation:{budgetUsd:2},council:{caps:{codex:{amount:30000,unit:'tokens',deadlineMs:45000}}},normalAnswerer:'codex'}});
  await writeFile(file,saved);
  const state=await new PipelineConfigStore(dir).load();
  expect(state.warning).toBeUndefined();
- expect(state.overrides).toEqual({chat:{rollingRequestCap:3},investigate:{budgetUsd:0.2},normalAnswerer:'codex'});
+ expect(state.overrides).toEqual({chat:{rollingRequestCap:3},investigate:{timeoutMs:200000},council:{deadlinesMs:{codex:45000}},normalAnswerer:'codex'});
  expect(state.effective.chat).toEqual({...defaults.chat,rollingRequestCap:3});
  expect(await readFile(file,'utf8')).toBe(saved);
 });

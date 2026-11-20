@@ -21,6 +21,6 @@ export const TOUR_STEPS=[
   text:'Open Constellation to see how notes connect. Decisions across all notes collects your Decision, Why and Rejected lines.',
   missing:'Use Show decisions in the command palette to find the list.'},
  {target:'ai',title:'Aitiarch AI',
-  text:'Open Chat to see the assigned AI and choose a model. Review what will go before sending. Pipeline Studio shows how a request runs, including its caps and checks.',
+  text:'Open Chat to see the assigned AI and choose a model. Review what will go before sending. Pipeline Studio shows how a request runs, including its checks.',
   missing:'AI availability and role assignments are shown in AI settings.'},
 ] as const;

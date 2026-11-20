@@ -72,14 +72,14 @@ Your note stays **byte-for-byte your Markdown**. The ink lives next to the file,
 ## &nbsp;02 &nbsp; See exactly what leaves the machine
 
 <div align="center">
-<img src="docs/media/flow-review.gif" alt="The question, the note, the threads, the instructions and the budget are gathered into a review card, and nothing is sent until you press Send" width="100%">
+<img src="docs/media/flow-review.gif" alt="The question, the note, the threads, and the instructions are gathered into a review card, and nothing is sent until you press Send" width="100%">
 <br>
 <img src="docs/media/use-review.gif" alt="Why you need it: you cannot trust what you cannot see. Three habits for reading a review card. The payoff: it will see exactly this, and nothing else." width="100%">
 <br>
-<img src="docs/media/motion-review.gif" alt="Typing a question in the chat, the review card appearing with the note, threads, instructions and budget, and Send pressed only after reading it" width="100%">
+<img src="docs/media/motion-review.gif" alt="Typing a question in the chat, the review card appearing with the note, threads, and instructions, and Send pressed only after reading it" width="100%">
 </div>
 
-The review card shows the selected provider, your question, the context included in the request, the instructions and the budget. Some text-only turns can reuse a session approval. Image attachments and Codex skill instructions require confirmation on every send.
+The review card shows the selected provider, your question, the context included in the request, and the instructions. Some text-only turns can reuse a session approval. Image attachments and Codex skill instructions require confirmation on every send.
 
 <br>
 
@@ -197,7 +197,7 @@ Notes become stars and links become lines. Open threads glow. Notes nothing cite
 | --- | --- | --- |
 | Skill diagrams | Staged preview with explicit insertion | Staged static SVG with explicit insertion |
 | Skill instructions | Reviewed instruction attachments | Per-skill opt-in and per-send review. Native plugin execution is unavailable. |
-| Investigate | Available when configured, with reviewed file scope and a dollar cap | Unavailable. CLI help does not establish snapshot-only reads or an equivalent pre-turn budget ceiling. |
+| Investigate | Available when configured, with reviewed file scope | Unavailable. CLI help does not establish a native snapshot-only read boundary. |
 
 ## &nbsp;Run it
 
@@ -238,7 +238,9 @@ The image warning is **“images are sent as-is; secret exclusion cannot inspect
 
 ## &nbsp;Known limits
 
-- **Codex Investigate is off.** The installed CLI help establishes neither snapshot-only reads nor a pre-turn budget ceiling equivalent to Claude's.
+- **Spending.** Aitiarch has no spending caps. It relies on your provider’s own limits.
+- **Request limits.** Provider calls have deadlines. Council limits each participant’s reply size, and Investigate limits the number of turns and the size of its repo snapshot and output. Chat limits attachment and reply sizes.
+- **Codex Investigate is off.** The installed CLI help does not establish a native snapshot-only read boundary.
 - **Codex skills are instruction-only.** Installed skills are off by default, with per-skill opt-in and per-send consent. Native plugin execution is unavailable.
 - **Mermaid in AI replies** renders flowcharts and sequence diagrams. Other diagram types show their source.
 - **Kiro** uses the CLI's Default model and supports neither images nor diagrams.

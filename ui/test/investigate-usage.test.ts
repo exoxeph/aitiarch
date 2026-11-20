@@ -38,11 +38,11 @@ describe('the ledger record of an Investigate turn',()=>{
   const stored=JSON.stringify(await readFile(path.join(t.notebook,'ledger.json'),'utf8'));
   for(const secret of ['How does login work','Sessions live in a Map','src/login.js',t.repo.replace(/\\/g,'\\\\')])expect(stored,secret).not.toContain(secret.replace(/\\/g,'\\\\'));
  });
- it('records a turn that stopped on the cost cap with its cost and no token counts',async()=>{
-  const t=await setup(),svc=t.service('inv-budget'),s=await t.confirmed(svc);
-  expect((await t.run(svc,s.id)).find(e=>e.type==='error')).toMatchObject({code:'budget'});
-  expect((await t.turns())[0].turn).toEqual({session:s.id,mode:'investigate',inputTokens:null,cachedTokens:null,outputTokens:null,costUsd:0.5,outcome:'budget'});
-  expect(await svc.usage()).toEqual({turns:1,input:0,cached:0,output:0,costUsd:0.5,unreportedTurns:1}); // the cost counts; the missing tokens are said, not zero
+ it('includes reported cost in the totals when a failed provider reports no token counts',async()=>{
+  const t=await setup(),svc=t.service('inv-provider-error'),s=await t.confirmed(svc);
+  expect((await t.run(svc,s.id)).find(e=>e.type==='error')).toMatchObject({code:'provider_failed'});
+  expect((await t.turns())[0].turn).toEqual({session:s.id,mode:'investigate',inputTokens:null,cachedTokens:null,outputTokens:null,costUsd:0.5,outcome:'provider_failed'});
+  expect(await svc.usage()).toEqual({turns:1,input:0,cached:0,output:0,costUsd:0.5,unreportedTurns:1});
  });
  it('records a turn cancelled while the CLI ran with no counts, and nothing for a turn stopped before the CLI started',async()=>{
   const t=await setup(),svc=t.service('inv-slow'),s=await t.confirmed(svc);

@@ -27,7 +27,7 @@ async function server(){
  await put('/api/harness/investigate/repo',{repo});
  const conversation=async()=>(await (await put('/api/harness/sessions/new',{mode:'chat',path:'plan.md',label:'C'})).json()) as {id:string};
  const body=(id:string,attachments:object)=>({conversationId:id,path:'plan.md',openNote:'plan.md',attachments});
- const approve=async(id:string,attachments:object)=>{const p=await (await put('/api/conversation/plan',body(id,attachments))).json() as any;expect((await put('/api/conversation/approve',{...body(id,attachments),budgetUsd:p.budgetUsd,hash:p.hash})).status).toBe(200);};
+ const approve=async(id:string,attachments:object)=>{const p=await (await put('/api/conversation/plan',body(id,attachments))).json() as any;expect((await put('/api/conversation/approve',{...body(id,attachments),hash:p.hash})).status).toBe(200);};
  const turn=async(id:string,attachments:object)=>{const r=await put('/api/conversation/turn',{...body(id,attachments),text:'q',id:'m-'+Math.random().toString(36).slice(2,8)});if(r.status===200)await r.text();return r;};
  const grantOf=async(id:string)=>(await (await get('/api/conversation/grant?id='+id)).json()) as {grant:any};
  const stored=async(id:string)=>(await (await SessionIndex.open(harness)).get(id))!.grant;

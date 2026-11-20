@@ -57,7 +57,7 @@ describe('a turn is authorised from what it carries and what was granted',()=>{
  it('after the card is approved the same turn runs as Investigate, with exactly the granted cap',async()=>{
   const {gate,chat,turn}=await setup(),s=await chat(),t=turn(s,{files:['src/login.js']});
   const plan=await gate.plan(t);await gate.approve({...t,hash:plan.hash});
-  const a=await gate.authorize(t);expect(a.profile).toBe('investigate');expect(a.grant).toMatchObject({files:['src/login.js'],repo:false,budgetUsd:0.5});
+  const a=await gate.authorize(t);expect(a.profile).toBe('investigate');expect(a.grant).toMatchObject({files:['src/login.js'],repo:false});
  });
  it('a later turn can not add a file, the repo or diagrams the card did not show',async()=>{
   const {gate,chat,turn}=await setup(),s=await chat(),t=turn(s,{files:['src/login.js']});
@@ -77,18 +77,8 @@ describe('a turn is authorised from what it carries and what was granted',()=>{
 describe('the server decides; the page only asks',()=>{
  it('a client that claims a profile, a cap or a grant it was not given is ignored',async()=>{
   const {gate,chat,turn}=await setup(),s=await chat();
-  const a=await gate.authorize(turn(s,{profile:'investigate',budgetUsd:99,grant:{profile:'investigate',repo:true},tools:['Bash']}));
+  const a=await gate.authorize(turn(s,{profile:'investigate',grant:{profile:'investigate',repo:true},tools:['Bash']}));
   expect(a.profile).toBe('notes');expect(a.grant).toEqual({profile:'notes',repo:false,files:[],diagrams:false});
- });
- it('the cost cap can not be raised without the card: the turn carries none, and a higher cap is a new card',async()=>{
-  const {gate,chat,turn,index}=await setup(),s=await chat(),t=turn(s,{files:['src/login.js']});
-  await gate.approve({...t,hash:(await gate.plan(t)).hash});
-  expect((await gate.authorize({...t,budgetUsd:5} as TurnInput)).grant).toMatchObject({budgetUsd:0.5}); // an extra field on the turn changes nothing
-  const raise=await gate.plan({...t,budgetUsd:2});expect(raise.needsApproval).toBe(true);expect(raise.budgetUsd).toBe(2);
-  expect((await index.get(s.id))!.grant!.budgetUsd).toBe(0.5); // planning stored nothing
-  await refused(gate.approve({...t,budgetUsd:2,hash:'0'.repeat(64)})); // a hash the card did not show
-  await gate.approve({...t,budgetUsd:2,hash:raise.hash});expect((await gate.authorize(t)).grant).toMatchObject({budgetUsd:2});
-  await refused(gate.plan({...t,budgetUsd:50}));await refused(gate.plan({...t,budgetUsd:0}));
  });
  it('approving needs the hash of what the server computes, so the page cannot approve more than the card showed',async()=>{
   const {gate,chat,turn}=await setup(),s=await chat(),shown=await gate.plan(turn(s,{files:['src/login.js']}));
@@ -121,8 +111,8 @@ describe('a grant belongs to one conversation in one project',()=>{
   expect(gate.effective((await index.get(s.id))!)).toEqual({grant:null,mismatch:false});
   const inv=await index.create({mode:'investigate',label:'i',repo}),t=turn(inv,{repo:true});
   expect((await refused(gate.authorize(t))).code).toBe('plan_required'); // not confirmed yet
-  await index.confirm(inv.id,'a'.repeat(64),0.75);
-  expect((await gate.authorize(t)).grant).toMatchObject({profile:'investigate',repo:true,budgetUsd:0.75});
+  await index.confirm(inv.id,'a'.repeat(64));
+  expect((await gate.authorize(t)).grant).toMatchObject({profile:'investigate',repo:true});
  });
 });
 

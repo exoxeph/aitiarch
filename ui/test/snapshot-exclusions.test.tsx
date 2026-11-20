@@ -16,7 +16,7 @@ it('excludes every secret pattern at any depth without reading its contents; ord
  for(const rel of names)await expect(readFile(path.join(dest,rel))).rejects.toMatchObject({code:'ENOENT'});
  const summary=(result as any).excludedFromCopy;expect(summary.paths).toHaveLength(10);expect(summary.more).toBe(names.length-10);expect(JSON.stringify(summary)).not.toContain('SYNTHETIC_SECRET_CONTENT');
 });
-function card(excludedFromCopy?:{paths:string[];more:number}){const plan={hash:'hash',profile:'investigate',budgetUsd:.5,attachments:{repo:true,files:[],notes:[]},files:[],repo:{path:'synthetic repo'},...(excludedFromCopy?{excludedFromCopy}:{})} as unknown as ConversationPlan;return renderToStaticMarkup(<PlanCard plan={plan} busy={false} onApprove={()=>{}} onReplan={()=>{}} onCancel={()=>{}}/>);}
+function card(excludedFromCopy?:{paths:string[];more:number}){const plan={hash:'hash',profile:'investigate',attachments:{repo:true,files:[],notes:[]},files:[],repo:{path:'synthetic repo'},...(excludedFromCopy?{excludedFromCopy}:{})} as unknown as ConversationPlan;return renderToStaticMarkup(<PlanCard plan={plan} busy={false} onApprove={()=>{}} onCancel={()=>{}}/>);}
 it('the plan card escapes file names as text, limits to ten and reports the remainder, never file contents',()=>{
  const html=card({paths:['nested/.env','credentials-<img src=x onerror=alert(1)>'],more:4});expect(html).toContain('Excluded from the copy');expect(html).toContain('nested/.env');expect(html).toContain('&lt;img');expect(html).not.toContain('<img');expect(html).toContain('and 4 more');expect(html).not.toContain('SYNTHETIC_SECRET_CONTENT');
 });

@@ -5,7 +5,7 @@ import {ProviderError} from '../providers/index.ts';
 
 export class FenceStop extends ProviderError {
  readonly fence:FenceCode;
- /** What the CLI had spent when the turn was stopped, when it said (the cost cap). */
+ /** Usage reported by the CLI when the turn stopped. */
  constructor(fence:FenceCode){
   super('invalid_response');this.name='FenceStop';this.fence=fence;
   this.reason={kind:'unparseable',detail:FENCE_WORDS[fence]};

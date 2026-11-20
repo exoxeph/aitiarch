@@ -84,7 +84,6 @@ export function refusalText(code:string):string{
  if(code==='plan_changed')return 'The plan changed since it was shown. Review it again.';
  if(code==='file_refused')return 'A file cannot be attached. Remove it (its chip says why), then send again.';
  if(code==='no_repo')return 'Choose the repo folder first.';
- if(code==='invalid_cap')return 'The cost cap must be between $0.05 and $5.';
  return 'That could not be sent. Nothing was sent.';
 }
 /** "earlier context carried over" on the card, when the plan says so. */

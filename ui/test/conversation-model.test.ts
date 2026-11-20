@@ -44,7 +44,7 @@ describe('which way a message goes, and when the plan card is shown',()=>{
  });
  it('says a refused file in the same words as the server',()=>{expect(FILE_REFUSAL_TEXT).toEqual(FILE_REFUSAL_WORDS);});
  it('says the refusals in words',()=>{
-  for(const code of ['plan_required','grant_mismatch','plan_changed','file_refused','no_repo','invalid_cap'])expect(refusalText(code)).not.toBe(refusalText('other'));
+  for(const code of ['plan_required','grant_mismatch','plan_changed','file_refused','no_repo'])expect(refusalText(code)).not.toBe(refusalText('other'));
   expect(refusalText('grant_mismatch')).toMatch(/does not match/);
  });
 });

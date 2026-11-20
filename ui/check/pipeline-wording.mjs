@@ -106,7 +106,7 @@ try{
  assert.deepEqual(await customized(),['investigate','request-intake']);
  await ed.getByRole('button',{name:'Reset this node'}).click();await ed.getByText('This node is back to its defaults.').waitFor();assert.deepEqual(await saved(),{prompts:{personas:{grill:{oneLine:'Asks one hard question.'}}}},'only Investigate was reset');await closeEditor();
  // 8. Reset all asks first; Keep leaves everything; confirming restores every default and removes the markers.
- ed=await edit('token-budget');await ed.locator('[data-field="chat.rollingRequestCap"]').fill('7');await ed.getByRole('button',{name:'Save',exact:true}).click();await ed.getByText('Saved.').waitFor();await closeEditor();
+ ed=await edit('request-queue');await ed.locator('[data-field="chat.rollingRequestCap"]').fill('7');await ed.getByRole('button',{name:'Save',exact:true}).click();await ed.getByText('Saved.').waitFor();await closeEditor();
  const resetAll=studio.getByRole('button',{name:'Reset all',exact:true});await resetAll.click();const confirmBar=studio.locator('[data-confirm=reset]');await confirmBar.waitFor();
  await page.screenshot({path:path.join(output,'reset-all-confirm.png')});
  await confirmBar.getByRole('button',{name:'Keep my settings'}).click();assert.equal(await studio.locator('[data-confirm]').count(),0);assert.equal((await customized()).length,2,'Keep my settings changes nothing');

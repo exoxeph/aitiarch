@@ -174,7 +174,6 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
  const [attach,setAttach]=useState<AttachmentChip[]>([]),[current,setCurrent]=useState<HarnessSession|null>(null),[planCard,setPlanCard]=useState<PendingPlan|null>(null),[now,setNow]=useState(Date.now());
  const [at,setAt]=useState<{query:string;index:number}|null>(null),[atItems,setAtItems]=useState<AtItem[]>([]),[repo,setRepo]=useState<string|null>(null),[repoDraft,setRepoDraft]=useState<string|null>(null);
  const [excerpt,setExcerpt]=useState<{path:string;line:number;from:number;lines:string[]}|null>(null),[restoring,setRestoring]=useState(false);
- const [capUsd,setCapUsd]=useState<number|null>(null); // the cap of the plan the last Investigate turn ran under, for its progress line
  // Who answers Normal chat (from the saved pipeline settings) and its safety labels. Codex and Kiro get their own approval card before the first turn; Claude's flow is untouched.
  const [answerer,setAnswerer]=useState<Answerer>('claude'),[safety,setSafety]=useState<Record<string,string>>({}),[nativeCard,setNativeCard]=useState<{id:string;question:string;review:ChatReview;notice?:string}|null>(null);
  const loadAnswerer=async():Promise<Answerer>=>{try{const v=await api.pipelineConfig(),a=isAnswerer(v.effective.normalAnswerer)?v.effective.normalAnswerer:'claude';if(alive.current){setAnswerer(a);setSafety(v.effective.safetyLabels);}return a;}catch{return answerer;}};
@@ -299,8 +298,8 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
  /** The editor line of a turn: about the open note (a line about another note is never sent). */
  const infoFor=(live:EditorContext|null,hasSelection:boolean)=>live&&live.note.path===openPath?editorInfo(live,hasSelection):openPath?{path:openPath,title:noteTitle(openPath)}:undefined;
  /** Asks the server for the card and shows it. A refusal is said in words; nothing is sent. */
- const showPlan=async(p:Omit<PendingPlan,'plan'>&{plan?:ConversationPlan},budgetUsd?:number)=>{
-  try{const plan=p.plan??await api.conversationPlan({...body(p.attachments),...(budgetUsd!==undefined?{budgetUsd}:{})});setAttach(a=>markRefused(a,plan.files));setPlanCard({...p,plan});setBusy(false);return plan;}
+ const showPlan=async(p:Omit<PendingPlan,'plan'>&{plan?:ConversationPlan})=>{
+  try{const plan=p.plan??await api.conversationPlan(body(p.attachments));setAttach(a=>markRefused(a,plan.files));setPlanCard({...p,plan});setBusy(false);return plan;}
   catch(e){setNotice(e instanceof ApiError?refusalText(e.code):'The plan could not be prepared. Nothing was sent.');setTurns(t=>t.filter(x=>x.id!==p.id||x.status!=='review'));setBusy(false);return null;}
  };
  /** One conversation turn through the one conversation API. The `start` event says which shape it streams in: the chat shape, or the Investigate trail. */
@@ -333,9 +332,9 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
  /** The person approved the card: the server grants exactly that card (or says it changed), then the turn goes. */
  const approvePlan=async()=>{
   const p=planCard;if(!p)return;setBusy(true);setNotice('');
-  try{await api.conversationApprove({...body(p.attachments),budgetUsd:p.plan.budgetUsd,hash:p.plan.hash});}
+  try{await api.conversationApprove({...body(p.attachments),hash:p.plan.hash});}
   catch(e){if(e instanceof ApiError&&e.detail?.plan){setPlanCard({...p,plan:e.detail.plan,notice:refusalText(e.code)});setAttach(a=>markRefused(a,e.detail.plan.files));}else setPlanCard({...p,notice:e instanceof ApiError?refusalText(e.code):'The plan could not be approved.'});setBusy(false);return;}
-  setPlanCard(null);if(p.route==='investigate')setCapUsd(p.plan.budgetUsd??null);
+  setPlanCard(null);
   if(p.route==='investigate'){await runConversation(p.id,p.question,p.attachments);return;}
   if(p.review){if(blockSend(p.review)){setPending(p.review);setBusy(false);return;}await send(p.review,false);return;}
   setBusy(false);
@@ -350,7 +349,6 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
   await send(c.review,false);
  };
  const cancelNative=()=>{const c=nativeCard;if(!c)return;setNativeCard(null);setTurns(t=>t.filter(x=>x.id!==c.id));questions.delete(c.id);setDraft(c.question);setBusy(false);input.current?.focus();};
- const replanCard=async(budgetUsd:number)=>{const p=planCard;if(!p)return;setBusy(true);const {plan:_old,...rest}=p;await showPlan({...rest,notice:''},budgetUsd);};
  const cancelPlan=()=>{const p=planCard;if(!p)return;setPlanCard(null);setTurns(t=>t.filter(x=>x.id!==p.id));if(!p.resume){questions.delete(p.id);setDraft(p.question);}setBusy(false);input.current?.focus();};
  /** `again` re-asks an earlier question through the same path, without touching the draft. */
  const [mode,setMode]=useState<ChatMode>('chat'),councilReview=useRef<(()=>void)|null>(null);
@@ -392,7 +390,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
   if(route==='investigate'){
    const b={conversationId:conv,path,...(openPath?{openNote:openPath}:{}),attachments:{...a,notes:noteIdsOf(a)}};
    let plan:ConversationPlan;try{plan=await api.conversationPlan(b);}catch(e){setNotice(e instanceof ApiError?refusalText(e.code):'The plan could not be prepared. Nothing was sent.');setTurns(t=>t.filter(x=>x.id!==id));setDraft(question);setBusy(false);return;}
-   const marked=markRefused(attach,plan.files);setAttach(marked);setCapUsd(plan.budgetUsd??null);
+   const marked=markRefused(attach,plan.files);setAttach(marked);
    if(needsCard({route,plan})||blockedByRefusals(marked)){setPlanCard({plan,id,question,route,attachments:a});setBusy(false);return;}
    await runConversation(id,question,a);return;
   }
@@ -407,7 +405,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
    await send(review,false);
   }catch(e){setTurns(t=>t.filter(x=>x.id!==id));questions.delete(id);if(again===undefined)setDraft(question);setNotice(e instanceof ApiError?e.message:'This message could not be prepared. Nothing was sent.');setBusy(false);}
  };
- /** After a stop on the cost cap the conversation can go on, after a new card (a new cap). */
+ /** After a stop on the turn limit, the conversation can continue with a fresh approval. */
  const continueTurn=async(t:Turn)=>{if(busy||planCard)return;const a=attachmentsOf(attach),id=newTurnId();setBusy(true);setTurns(l=>[...l,{id,question:CONTINUE_QUESTION,status:'review',text:''}]);
   await showPlan({id,question:CONTINUE_QUESTION,route:'investigate',attachments:a.repo||a.files.length?a:{...a,repo:true},resume:true});void t;};
  // What the last finished answer says it ran on: the chip shows the CLI's reported model, or "model not reported". Never an inferred alias.
@@ -487,7 +485,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
     :([...turns.map(t=>({...t,council:null as CouncilRun|null})),...councilRuns.map(run=>({id:run.id,question:run.question,text:'',status:'complete' as const,at:run.startedAt,council:run} as Turn&{council:CouncilRun|null}))].sort((a,b)=>(Date.parse(a.at??'')||a.sentAt||0)-(Date.parse(b.at??'')||b.sentAt||0))).map(t=>t.council?<CouncilResults key={t.id} run={t.council} adding={adding} onAdd={(runId,provider)=>void addCouncil(runId,provider)}/>:<div key={t.id} className="chat-turn" data-status={t.status} data-profile={t.profile}>
      <div className="chat-message chat-you" data-from="you"><span className="chat-who">You</span>{t.question?<p>{t.question}</p>:<p className="chat-gone">Question unavailable after reload.</p>}</div>
      {t.status==='review'&&planCard&&planCard.id===t.id&&<>{planCard.notice&&<p className="chat-notice chat-plan-notice" role="alert">{planCard.notice}</p>}
-      <PlanCard plan={planCard.plan} resume={planCard.resume} busy={busy} onApprove={()=>void approvePlan()} onReplan={b=>void replanCard(b)} onCancel={cancelPlan}/></>}
+      <PlanCard plan={planCard.plan} resume={planCard.resume} busy={busy} onApprove={()=>void approvePlan()} onCancel={cancelPlan}/></>}
      {t.status==='review'&&nativeCard&&nativeCard.id===t.id&&nativeCard.review.normalPlan&&<NativePlanCard plan={nativeCard.review.normalPlan} safetyLabel={safety[nativeCard.review.normalPlan.provider]??''} notice={nativeCard.notice} busy={busy} onApprove={()=>void approveNative()} onCancel={cancelNative}/>}
      {t.status==='review'&&pending&&pending.requestId===t.id&&<ReviewCard key={pending.reviewId} review={pending} images={imageDraft.images} onSend={(confirmedImages,confirmedSkills)=>void send(pending,true,confirmedImages,confirmedSkills)} onCancel={()=>{imageDraft.clear();cancelReview();}}/>}
      {t.sendReview&&t.status!=='review'&&<details className="send-details"><summary>{t.status==='streaming'?sendSummary(t.sendReview.sources.map(source=>source.label).join(', ')||'Question only',t.sendReview.images?.images.length??0):'Send details'}</summary><ChatReviewDetails review={t.sendReview}/></details>}
@@ -580,7 +578,7 @@ function ChatPanelBody({path,openPath,noteText,threadsText,editor,onAdd,onClose,
   </form>
   <footer className="chat-foot">
    {inv&&<p className="chat-inv-usage" data-usage="investigate">{investigateLine(inv)}</p>}
-   {lastInv?.inv?.running&&<p className="inv-status" role="status" aria-label="Investigation progress"><span>{formatElapsed(now-lastInv.inv.startedAt)}</span><span>{toolCalls(lastInv.inv)} tool {toolCalls(lastInv.inv)===1?'call':'calls'}</span>{capUsd!==null&&<span>cost shown at the end · cap {money(capUsd)}</span>}</p>}
+   {lastInv?.inv?.running&&<p className="inv-status" role="status" aria-label="Investigation progress"><span>{formatElapsed(now-lastInv.inv.startedAt)}</span><span>{toolCalls(lastInv.inv)} tool {toolCalls(lastInv.inv)===1?'call':'calls'}</span></p>}
    {persistence==='memory'&&turns.some(t=>t.status==='complete'&&t.message&&!t.message.ephemeral)&&<p className="chat-persist">Kept in memory only. <button type="button" className="ghost" title="Adds an ignore rule so this chat can be saved privately beside the note" onClick={()=>void keep()}>Keep on disk privately</button></p>}
   </footer>
  </aside>;

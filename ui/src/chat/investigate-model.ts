@@ -49,8 +49,8 @@ export function stepSummary(s:ToolStep):string{
  if(s.ok===null||s.ok===undefined)return 'running…';
  return s.lines===undefined?'done':`${s.lines} ${s.lines===1?'line':'lines'} of output`;
 }
-export const LIMIT_CODES:readonly InvestigateCode[]=['turn_limit','budget','timeout'];
-const STOP_WORDS:Record<InvestigateCode,string>={turn_limit:'Stopped as a safety measure: the run looked like it was looping',budget:'It reached the cost cap',timeout:'It ran out of time',cancelled:'You cancelled it',
+export const LIMIT_CODES:readonly InvestigateCode[]=['turn_limit','output_limit','timeout'];
+const STOP_WORDS:Record<InvestigateCode,string>={turn_limit:'Stopped as a safety measure: the run looked like it was looping',output_limit:'The investigation sent too much output',timeout:'It ran out of time',cancelled:'You cancelled it',
  outside_path:'It tried to open something outside the copy of your repo, so it was stopped',tool_refused:'It tried to use a tool it is not allowed, so it was stopped',isolation:'The Claude Code CLI did not start the way Aitiarch requires, so it was stopped',
  provider_failed:'Claude could not finish',plan_required:'Confirm the plan first',plan_changed:'The plan changed: review it again',busy:'Another turn is still running',invalid:'That question could not be sent',
  not_investigation:'This is not an investigation',repo:'The repo folder is not usable',nothing_to_restore:'There is nothing to restore'};
@@ -61,8 +61,8 @@ export function stopSummary(t:LiveTurn,snapshotFiles?:number):{title:string;open
  // A partial answer is only text written after the last tool call. Narration before the calls is never presented as one.
  return {title:STOP_WORDS[code]??STOP_WORDS.provider_failed,opened,notOpened,partial:answerTail(t.trail)!==''||!!t.stopped?.partial.text.trim()};
 }
-/** After a stop on the cost cap or the safety backstop the same session can continue, after a fresh confirmed plan (a new cap). */
-export const canContinue=(t:LiveTurn)=>!t.running&&(t.stopped?.code==='budget'||t.stopped?.code==='turn_limit');
+/** After a stop on the turn limit, the same session can continue with a fresh approval. */
+export const canContinue=(t:LiveTurn)=>!t.running&&t.stopped?.code==='turn_limit';
 export const toolCalls=(t:LiveTurn)=>t.steps.length;
 /** Only real permission denials, not tool errors. */
 export const deniedSteps=(t:LiveTurn)=>t.steps.filter(s=>stepFailure(s)?.kind==='denied');

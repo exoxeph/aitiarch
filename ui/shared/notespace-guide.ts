@@ -24,5 +24,5 @@ export const EXPLAIN_PROSE_WORDS=1200;
 
 export function replyProfileInstruction(profile:ReplyProfile){
  const limits=profile==='explain'?`${EXPLAIN_PROSE_WORDS.toLocaleString('en-US')} prose words and 8,000 output tokens`:'600 prose words and 4,000 output tokens';
- return `Keep the answer as short as the question allows. Aim for at most ${limits}. These are writing guides; any lower provider, budget or mode limit wins.`;
+ return `Keep the answer as short as the question allows. Aim for at most ${limits}. These are writing guides; any lower provider or mode limit wins.`;
 }

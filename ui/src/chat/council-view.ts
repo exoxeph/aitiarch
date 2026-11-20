@@ -23,7 +23,7 @@ export const formatSeconds=(ms:number)=>`${(ms/1000).toFixed(1)} s`;
 const REASONS:Readonly<Record<string,string>>=Object.freeze({
  deadline:'Did not answer within its time limit.',timeout:'Did not answer within its time limit.',refusal:'Declined to answer.',
  answer_validation:'The answer quoted something that is not in your notes, so Aitiarch did not keep it.',
- budget:'Used more than the approved cap, so the answer was not kept.',output_limit:'The answer was longer than the limit, so it was not kept.',
+ output_limit:'The answer was longer than the limit, so it was not kept.',
  empty_answer:'Returned no answer.',not_configured:'This provider is not set up on this computer.',cancelled:'Stopped before it finished.',
  tool_attempt:'Tried to use a tool, which is not allowed here, so the turn was stopped.',codex_runtime_error:'Could not start safely on this computer.',
  blocked_attempt_limit:'Tried to run code too many times, so the turn was stopped.',blocked_no_answer:'Tried to run code and gave no answer.',
@@ -34,7 +34,7 @@ export function plainReason(r:{status:string;code?:string;message?:string}):{pla
  const raw=[r.code,r.message&&r.message!==r.code?r.message:undefined].filter(Boolean).join(': ');
  return {plain,...(raw?{raw}:{})};
 }
-const NOTICES:Readonly<Record<string,string>>=Object.freeze({protected_note:"This note is protected and can't be sent to providers.",plan_required:'This Council plan needs your approval first.',plan_changed:'The plan changed. Review it again before sending.',already_running:'This conversation already has a Council run in progress.',notes_only:'Council only takes your question and attached notes.',invalid_cap:'That cap is not allowed. Pick a smaller one.'});
+const NOTICES:Readonly<Record<string,string>>=Object.freeze({protected_note:"This note is protected and can't be sent to providers.",plan_required:'This Council plan needs your approval first.',plan_changed:'The plan changed. Review it again before sending.',already_running:'This conversation already has a Council run in progress.',notes_only:'Council only takes your question and attached notes.'});
 /** Turns a thrown error text into a plain notice; the raw text is kept for the details toggle when it was rewritten. */
 export function plainNotice(raw:string):{plain:string;raw?:string}{
  if(/abort/i.test(raw))return {plain:'Stopped before it finished. Answers that already arrived are kept.',raw};

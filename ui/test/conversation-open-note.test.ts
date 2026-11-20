@@ -41,7 +41,7 @@ async function server(){
  /** A body as the page sends it: the conversation's home note in `path`, the note open now in `openNote` (and in the editor line). */
  const body=(id:string,open:string,attachments:object={},extra:object={})=>({conversationId:id,path:'a.md',openNote:open,attachments,...extra});
  const plan=async(id:string,open:string,attachments:object={})=>(await (await put('/api/conversation/plan',body(id,open,attachments))).json()) as any;
- const approve=async(id:string,open:string,attachments:object={})=>{const p=await plan(id,open,attachments);expect((await put('/api/conversation/approve',{...body(id,open,attachments),budgetUsd:p.budgetUsd,hash:p.hash})).status).toBe(200);return p;};
+ const approve=async(id:string,open:string,attachments:object={})=>{const p=await plan(id,open,attachments);expect((await put('/api/conversation/approve',{...body(id,open,attachments),hash:p.hash})).status).toBe(200);return p;};
  const turn=(id:string,open:string,text='q',attachments:object={})=>put('/api/conversation/turn',{...body(id,open,attachments),text,id:'m-'+Math.random().toString(36).slice(2,8),editor:{path:open,title:open.replace('.md','').toUpperCase()}});
  const events=async(r:Response)=>(await r.text()).split('\n\n').filter(Boolean).map(f=>({type:/event: (.+)/.exec(f)?.[1],data:JSON.parse(/data: (.+)/.exec(f)?.[1]??'null')}));
  return {nb,made,put,calls,conversation,plan,approve,turn,events,close:async()=>{watcher.stop();await app.close();}};

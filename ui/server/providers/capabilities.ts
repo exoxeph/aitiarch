@@ -51,8 +51,7 @@ function descriptions(help: string): Map<string, string> {
 export function declaresCodexInvestigateProfile(help:string):boolean {
  const optionText=[...descriptions(help).values()].map(block=>
   block.replace(/^\s*(?:-[a-z],\s*)?--[\w-]+(?:[ =]<[^>]+>)*\s+/i,''));
- return optionText.some(text=>/^Enforce snapshot-only reads\b/i.test(text))&&
-  optionText.some(text=>/^Enforce a pre-turn billed USD ceiling\b/i.test(text));
+ return optionText.some(text=>/^Enforce snapshot-only reads\b/i.test(text));
 }
 
 export function assessCapabilities(config: Pick<Configuration, 'provider' | 'contract'>, versionText: string, help: string): Availability {

@@ -34,7 +34,7 @@ it.each(['ultra','HIGH','high --tools',''])('rejects invalid effort %j',effort=>
  expect(()=>claudeArguments(selected('sonnet',effort,true) as any)).toThrow(/effort/i);
 });
 it('session builders preserve default argv and validate optional selections without changing fences',()=>{
- for(const build of [(s:any)=>chatSessionArguments({...session,...s}),(s:any)=>investigateSessionArguments({...session,budgetUsd:0.5,...s})]){
+ for(const build of [(s:any)=>chatSessionArguments({...session,...s}),(s:any)=>investigateSessionArguments({...session,...s})]){
   const original=build({}),withModel=build(selected('fable','low',true));
   const i=original.indexOf('--session-id');expect(withModel).toEqual([...original.slice(0,i),'--model','fable','--effort','low',...original.slice(i)]);
   expect(build(selected(null))).toEqual(original);

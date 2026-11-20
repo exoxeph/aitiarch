@@ -94,9 +94,9 @@ try{
  const directOf=id=>edgesOf().filter(e=>e.from===id||e.to===id).map(e=>e.from+'>'+e.to).sort();
  await node('permission_gate').hover();await page.waitForTimeout(300); // the dimming eases in over 140 ms
  assert.deepEqual(await litNow(),directOf('permission_gate'),'hover lights exactly the gate’s own links');
- assert(!(await litNow()).includes('token-budget>normal-answerer'),'and not the path beyond them');
+ assert(!(await litNow()).includes('request-queue>normal-answerer'),'and not the path beyond them');
  for(const id of ['redaction','permission_gate','request-queue','council','repo-attach'])assert.equal(await node(id).getAttribute('data-dim'),null,`${id} (the gate, or at the end of one of its links) is not dimmed`);
- assert.equal(await node('token-budget').getAttribute('data-dim'),'true','a node two steps away is quieted on hover');
+ assert.equal(await node('normal-answerer').getAttribute('data-dim'),'true','a node two steps away is quieted on hover');
  assert.equal(await studio.locator('.studio-card').count(),1,'one detail card while hovering');
  assert(await studio.locator('.studio-edges path[data-active]').first().evaluate(e=>parseFloat(getComputedStyle(e).strokeWidth))>=3,'the lit path is bold');
  assert(await studio.locator('.studio-edges path[data-dim]').first().evaluate(e=>+getComputedStyle(e).strokeOpacity)<.3,'the edges off the path step back');
@@ -110,7 +110,7 @@ try{
  await page.screenshot({path:path.join(output,'studio-polish-canvas.png')});
  // Click extends the lit path to everything upstream and downstream, and there is still exactly one detail card.
  await node('permission_gate').click();await page.waitForTimeout(300);
- const fullLit=await litNow();for(const e of ['redaction>permission_gate','token-budget>normal-answerer','request-intake>redaction','claim-check>chat-store'])assert(fullLit.includes(e),`clicking the gate lights the whole path: ${e}`);
+ const fullLit=await litNow();for(const e of ['redaction>permission_gate','request-queue>normal-answerer','request-intake>redaction','claim-check>chat-store'])assert(fullLit.includes(e),`clicking the gate lights the whole path: ${e}`);
  assert(fullLit.length>directOf('permission_gate').length,'more than the direct links are lit after a click');assert.equal(await node('permission_gate').getAttribute('aria-pressed'),'true');
  assert.equal(await studio.locator('.studio-card').count(),1,'one detail card with the panel open: no pinned panel plus a hover card');
  await node('permission_gate').hover();assert.equal(await studio.locator('.studio-card').count(),1,'hovering the selected node adds no second card');
@@ -159,12 +159,12 @@ try{
  }
  await page.setViewportSize({width:1440,height:900});await studio.getByRole('button',{name:'Reset layout'}).click();await page.waitForTimeout(250);
  // 4. Dragging moves a node and the place is remembered; Reset layout puts everything back.
- const dflt=nodeById('token-budget'),b=await node('token-budget').boundingBox();
+ const dflt=nodeById('request-queue'),b=await node('request-queue').boundingBox();
  await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();await page.mouse.move(b.x+b.width/2+60,b.y+b.height/2+40,{steps:8});await page.mouse.up();
- const moved=JSON.parse(await page.evaluate(()=>localStorage.getItem('aitiarch.pipeline.layout')));assert(moved['token-budget']&&Math.abs(moved['token-budget'].x-(dflt.x+60/(b.width/184)))<=3&&Math.abs(moved['token-budget'].y-(dflt.y+40/(b.width/184)))<=3,'the new place is stored: '+JSON.stringify(moved));
+ const moved=JSON.parse(await page.evaluate(()=>localStorage.getItem('aitiarch.pipeline.layout')));assert(moved['request-queue']&&Math.abs(moved['request-queue'].x-(dflt.x+60/(b.width/184)))<=3&&Math.abs(moved['request-queue'].y-(dflt.y+40/(b.width/184)))<=3,'the new place is stored: '+JSON.stringify(moved));
  assert.equal(await studio.locator('[data-editor]').count(),0,'a drag is not a click');
- await boot();await openStudio();assert.equal(await node('token-budget').evaluate(e=>e.style.left),moved['token-budget'].x+'px','the place survives a reload');
- await studio.getByRole('button',{name:'Reset layout'}).click();assert.equal(await node('token-budget').evaluate(e=>e.style.left),dflt.x+'px');assert.equal(await page.evaluate(()=>localStorage.getItem('aitiarch.pipeline.layout')),null,'the stored layout is cleared');
+ await boot();await openStudio();assert.equal(await node('request-queue').evaluate(e=>e.style.left),moved['request-queue'].x+'px','the place survives a reload');
+ await studio.getByRole('button',{name:'Reset layout'}).click();assert.equal(await node('request-queue').evaluate(e=>e.style.left),dflt.x+'px');assert.equal(await page.evaluate(()=>localStorage.getItem('aitiarch.pipeline.layout')),null,'the stored layout is cleared');
  await studio.getByRole('button',{name:'Zoom in'}).click();await studio.getByRole('button',{name:'Zoom out'}).click();
  // 4b. Lanes move too. A lane's header drags the lane and all its nodes together; one node moves alone and its lane grows to follow; all of it persists; Escape cancels; Reset restores.
  const posOf=async ids=>Object.fromEntries(await Promise.all(ids.map(async id=>[id,await node(id).evaluate(e=>({x:parseFloat(e.style.left),y:parseFloat(e.style.top)}))])));
@@ -206,12 +206,12 @@ try{
  await page.keyboard.press('Escape');assert.deepEqual(await posOf(guards),resting,'Escape puts the lane back where it was');
  await page.mouse.up();assert.equal(await studio.count(),1,'Escape cancelled the drag and did not close the Studio');assert.deepEqual(await posOf(guards),resting);
  // One node moves alone; its lane-mates stay and the lane grows to contain it; its label stays on the lane.
- const lane0=await posOf(guards),rg0=await rectOf(region('guard')),tokenBox=await node('token-budget').boundingBox();
+ const lane0=await posOf(guards),rg0=await rectOf(region('guard')),tokenBox=await node('request-queue').boundingBox();
  await page.mouse.move(tokenBox.x+tokenBox.width/2,tokenBox.y+tokenBox.height/2);await page.mouse.down();await page.mouse.move(tokenBox.x+tokenBox.width/2-70,tokenBox.y+tokenBox.height/2,{steps:8});await page.mouse.up();await page.waitForTimeout(250);
  const lane1=await posOf(guards);
- for(const id of guards.filter(i=>i!=='token-budget'))assert.deepEqual(lane1[id],lane0[id],`${id} stayed put while its lane-mate was dragged`);
- assert(lane1['token-budget'].x<lane0['token-budget'].x-50,'the dragged node moved');
- const rg1=await rectOf(region('guard')),nb=await rectOf(node('token-budget'));
+ for(const id of guards.filter(i=>i!=='request-queue'))assert.deepEqual(lane1[id],lane0[id],`${id} stayed put while its lane-mate was dragged`);
+ assert(lane1['request-queue'].x<lane0['request-queue'].x-50,'the dragged node moved');
+ const rg1=await rectOf(region('guard')),nb=await rectOf(node('request-queue'));
  assert(rg1.l<rg0.l-30&&(rg1.r-rg1.l)>(rg0.r-rg0.l)+30,'the lane grew to follow the node out past its old edge');assert(nb.l>=rg1.l-.5&&nb.r<=rg1.r+.5&&nb.t>=rg1.t&&nb.b<=rg1.b+.5,'the lane contains the dragged node');
  assert.equal((await handle('guard').innerText()).trim(),'GUARDS','the lane label stays on its lane');assert(Math.abs((await handle('guard').boundingBox()).y-(await region('guard').boundingBox()).y)<2,'at the top of the lane');
  assert.deepEqual(await edgeProblems(),[],'a node dragged over another lane still has its edges routed around the nodes in the way');
@@ -234,7 +234,6 @@ try{
  await studio.getByRole('button',{name:'Close Pipeline Studio'}).click();await studio.waitFor({state:'detached'});
  await page.getByRole('button',{name:/^Chat/}).first().click();const panel=page.locator('#chat-panel');await panel.waitFor();
  await panel.getByRole('textbox',{name:'Message Aitiarch AI'}).fill('When is launch?');await panel.getByRole('textbox',{name:'Message Aitiarch AI'}).press('Enter');
- const review=panel.getByRole('region',{name:'What will be sent'});await review.waitFor();await review.getByRole('button',{name:'Send to Claude',exact:true}).click();
  const err=panel.locator('.chat-error');await err.waitFor();await err.locator('summary',{hasText:'Why?'}).click();
  const link=err.getByRole('button',{name:'Show on pipeline'});await link.waitFor();const target=await link.getAttribute('data-why-link');assert(nodeById(target),'the link names a real node: '+target);
  await link.click();await studio.waitFor();const lit=studio.locator('.studio-node[data-highlight]');await lit.waitFor();assert.equal(await lit.count(),1);assert.equal(await lit.getAttribute('data-node'),target,'the blocked step is highlighted');
@@ -321,7 +320,7 @@ try{
  page.off('request',capture);
  assert.equal(await page.evaluate(async()=>Object.hasOwn((await (await fetch('/api/pipeline-config')).json()).overrides,'normalAnswerer')),false);
  // 7. A numeric limit edits per node, keeps the other saved settings, and resets only its own node.
- await node('token-budget').click();const tb=studio.getByRole('region',{name:'Edit Hourly request limit'});await tb.waitFor();
+ await node('request-queue').click();const tb=studio.getByRole('region',{name:'Edit Request queue'});await tb.waitFor();
  await tb.locator('[data-field="chat.rollingRequestCap"]').fill('7');await tb.getByRole('button',{name:'Save'}).click();await tb.getByText('Saved.').waitFor();assert.deepEqual(await saved(),{chat:{rollingRequestCap:7}});
  // 8. A value the server refuses shows the server's own sentence and changes nothing.
  await tb.locator('[data-field="chat.rollingRequestCap"]').fill('99999999');await tb.getByRole('button',{name:'Save'}).click();const bad=tb.locator('[data-notice=studio-error]');await bad.waitFor();
@@ -345,7 +344,7 @@ try{
  await page.setViewportSize({width:360,height:740});await studio.locator('[data-list=true]').waitFor();
  assert.equal(await studio.locator('.studio-row').count(),PIPELINE_NODES.length,'every node is in the list');assert.equal(await studio.locator('.studio-node').count(),0);assert.equal(await studio.locator('.studio-region-handle').count(),0,'the list has no lane handles: moving lanes is a canvas feature');
  assert.equal(await studio.evaluate(e=>e.scrollWidth<=e.clientWidth+1),true,'no sideways scroll at 360px');
- const row=studio.locator('[data-node="council-codex"] .studio-row');await row.scrollIntoViewIfNeeded();await row.click();const open=studio.locator('[data-node="council-codex"]');await open.getByRole('region',{name:'Details: Council: Codex'}).waitFor();assert.equal(await open.locator('input[data-field="council.caps.codex.amount"]').count(),1);
+ const row=studio.locator('[data-node="council-codex"] .studio-row');await row.scrollIntoViewIfNeeded();await row.click();const open=studio.locator('[data-node="council-codex"]');await open.getByRole('region',{name:'Details: Council: Codex'}).waitFor();assert.equal(await open.locator('input[data-field="council.deadlinesMs.codex"]').count(),1);
  assert.equal(await studio.evaluate(e=>e.scrollWidth<=e.clientWidth+1),true,'an opened row still fits at 360px');await page.screenshot({path:path.join(output,'studio-list-360.png')});
  assert.deepEqual(errors,[]);console.log(JSON.stringify({pass:true,nodes:shown.length,screenshots:output}));
 }finally{await browser?.close();await app.close();watcher.stop();console.log('Cleanup target:',base);await rm(base,{recursive:true,force:true,maxRetries:5,retryDelay:100});}

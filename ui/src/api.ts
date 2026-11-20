@@ -142,7 +142,7 @@ export async function streamInvestigate(body: { session: string; question: strin
     const { done, value } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
-    if (buffer.length > 2_000_000) throw new ApiError(0, "budget", "The investigation sent too much at once and was stopped.");
+    if (buffer.length > 2_000_000) throw new ApiError(0, "output_limit", "The investigation sent too much at once and was stopped.");
     const parsed = investigateFrames(buffer); buffer = parsed.rest;
     for (const e of parsed.events) onEvent(e);
   }
@@ -164,7 +164,7 @@ export async function streamConversation(body: ConversationBody & { id: string; 
     const { done, value } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
-    if (buffer.length > 2_000_000) throw new ApiError(0, "budget", "The turn sent too much at once and was stopped.");
+    if (buffer.length > 2_000_000) throw new ApiError(0, "output_limit", "The turn sent too much at once and was stopped.");
     const parsed = investigateFrames(buffer); buffer = parsed.rest;
     for (const e of parsed.events) onEvent(e as { type: string });
   }
@@ -200,10 +200,10 @@ export const api = {
   },
   /** The one conversation API: "@" picker matches, the plan card for given attachments, and approving exactly that card. */
   /** What a conversation was approved for, as the server would honour it now; null when nothing (or a grant it would refuse). For the chips only: the server decides every turn. */
-  conversationGrant:(id:string)=>ok<{grant:{profile:import('../shared/profile.ts').Profile;files:string[];repo:boolean;diagrams:boolean;diagramNote?:string;budgetUsd?:number}|null}>('GET','/api/conversation/grant?id='+encodeURIComponent(id)),
+  conversationGrant:(id:string)=>ok<{grant:{profile:import('../shared/profile.ts').Profile;files:string[];repo:boolean;diagrams:boolean;diagramNote?:string}|null}>('GET','/api/conversation/grant?id='+encodeURIComponent(id)),
   conversationFiles:(q:string)=>ok<{files:string[];notes:string[]}>('GET',`/api/conversation/files?q=${encodeURIComponent(q)}`),
-  conversationPlan:(body:ConversationBody&{budgetUsd?:number})=>ok<import('../server/harness/conversation.ts').ConversationPlan>('PUT','/api/conversation/plan',body),
-  conversationApprove:(body:ConversationBody&{budgetUsd?:number;hash:string})=>ok<{grant:unknown}>('PUT','/api/conversation/approve',body),
+  conversationPlan:(body:ConversationBody)=>ok<import('../server/harness/conversation.ts').ConversationPlan>('PUT','/api/conversation/plan',body),
+  conversationApprove:(body:ConversationBody&{hash:string})=>ok<{grant:unknown}>('PUT','/api/conversation/approve',body),
   /** A note's chat. With `session`, the same record but with that conversation's counters in `usage`. */
   chat:(path:string,session?:string)=>ok<ChatSnapshot>('GET',`/api/chat?path=${encodeURIComponent(path)}${session?'&session='+encodeURIComponent(session):''}`),
   chatCall:<T,>(action:string,body:unknown)=>ok<T>('PUT','/api/chat/'+action,body),

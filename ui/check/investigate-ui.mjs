@@ -66,14 +66,9 @@ try {
   assert.match(await card.locator('[data-plan="settings"]').innerText(), /Claude.*sonnet.*low/);
   assert.match(await card.locator('[data-plan="excluded"]').innerText(), /\.env/, 'the plan lists excluded file names');
   assert.doesNotMatch(cardText, /CANARY-INVUI/, 'excluded file contents never reach the plan');
-  for (const s of ['What Claude may do', 'Repo folder', repo, 'Cost cap per message', 'Read, Grep and Glob']) assert(cardText.includes(s), 'plan card shows ' + s);
+  for (const s of ['What Claude may do', 'Repo folder', repo, 'Read, Grep and Glob']) assert(cardText.includes(s), 'plan card shows ' + s);
   assert(!/turn limit|12 model turns|of 12/i.test(cardText), 'no turn limit is shown on the plan card');
   await page.waitForFunction(() => /How does login work\?/.test(document.querySelector('#chat-panel .chat-pick-trigger')?.textContent ?? ''));
-  // The cost cap is editable (default $0.50); a changed cap must be applied to the plan before it can be approved.
-  const cap = card.getByLabel('Cost cap per message'); assert.equal(await cap.inputValue(), '0.50');
-  await cap.fill('0.25'); assert.equal(await card.getByRole('button', { name: 'Approve and send' }).isDisabled(), true, 'Approve waits for the updated plan');
-  await card.getByRole('button', { name: 'Update the plan' }).click(); await page.waitForFunction(() => document.querySelector('#chat-panel .chat-plan .inv-confirm')?.disabled === false);
-  assert.equal(await cap.inputValue(), '0.25'); await cap.fill('0.50'); await card.getByRole('button', { name: 'Update the plan' }).click(); await page.waitForFunction(() => document.querySelector('#chat-panel .chat-plan .inv-confirm')?.disabled === false && document.querySelector('#chat-panel #chat-plan-cap')?.value === '0.50');
   const session = await page.evaluate(() => document.querySelector('#chat-panel .chat-pick-trigger').dataset.session);
   const refused = await page.evaluate(async (s) => (await fetch('/api/conversation/turn', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Aitiarch': '1' }, body: JSON.stringify({ conversationId: s, path: 'plan.md', text: 'q', attachments: { repo: true } }) })).json(), session);
   assert.equal(refused.error, 'plan_required', 'the server refuses a turn before the card is approved');
@@ -84,7 +79,7 @@ try {
 
   // The trail: thinking (collapsed), Glob, Grep, a denied Read, a Read; the answer with file claim chips; an unknown event is tolerated.
   await invTurns().first().locator('.chat-turn-cost').waitFor(); await idle();
-  // The turn is in the ledger and shown on its own line, labelled Investigate: 450 new input, 3,000 cached, 90 out, $0.012. Not a chat budget.
+  // The turn is in the ledger and shown on its own line, labelled Investigate: 450 new input, 3,000 cached, 90 out, $0.012.
   await panel.locator('[data-usage="investigate"]').waitFor();
   assert.equal(await panel.locator('[data-usage="investigate"]').innerText(), 'Investigate: 1 turn · 450 in · 3k cached · 90 out · $0.012', 'the Investigate footer line');
   const rows = await panel.locator('.inv-trail .inv-row:not(.inv-thinking)').evaluateAll((els) => els.map((e) => ({ state: e.dataset.state, text: e.innerText.replace(/\s+/g, ' ').trim() })));
@@ -130,11 +125,11 @@ try {
   await saveMachineSetup(config,preferences);
   await page.setViewportSize({width:1440,height:900});
 
-  // The next question goes without a card: the conversation is approved for the repo. Stop while it runs: the progress line shows time, tool calls and the cap.
+  // The next question goes without a card: the conversation is approved for the repo. Stop while it runs: the progress line shows time and tool calls.
   await scenario('inv-slow'); await composer.fill('Something slow'); await page.keyboard.press('Enter');
   const status = panel.getByRole('status', { name: 'Investigation progress' }); await status.waitFor();
   assert.equal(await panel.locator('.chat-plan').count(), 0, 'no card: the grant covers this turn');
-  assert.match(await status.innerText(), /\d+s.*tool calls?.*cap \$0\.50/s); assert(!/of 12|turns/i.test(await status.innerText()), 'the progress line shows no turn limit');
+  assert.match(await status.innerText(), /\d+s/); assert.match(await status.innerText(), /tool calls?/); assert(!/of 12|turns/i.test(await status.innerText()), 'the progress line shows no turn limit');
   await page.waitForTimeout(650); // Stop ignores clicks for 600 ms after a send, so a double tap on Send cannot stop the run it started
   await invTurns().last().getByRole('button', { name: 'Stop' }).click();
   await panel.locator('.inv-banner[data-kind="stopped"]').last().waitFor();
@@ -163,22 +158,6 @@ try {
   assert.deepEqual(await narr.locator('.inv-narration').allInnerTexts(), ['I will look at the files first.', 'Now reading the login file.']);
   const paras = await narr.locator('.chat-ai p').allInnerTexts(); assert.deepEqual(paras.filter(Boolean), ['Login keeps sessions in a Map.', 'That is the whole story.'], 'the answer is only the final text, paragraphs separated');
 
-  // The cost cap: a stop on it offers Continue, which shows the card again ("Before it continues") with an editable cap, and resumes the same CLI session.
-  await scenario('inv-budget'); await composer.fill('Read everything'); await page.keyboard.press('Enter');
-  const capStop = panel.locator('.inv-banner[data-kind="stopped"]').last(); await capStop.getByText('It reached the cost cap.').waitFor(); await idle();
-  assert.match(await capStop.innerText(), /No answer was written yet\./);
-  const refused2 = await page.evaluate(async (s) => (await fetch('/api/conversation/turn', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Aitiarch': '1' }, body: JSON.stringify({ conversationId: s, path: 'plan.md', text: 'again', attachments: { repo: true } }) })).json(), session);
-  assert.equal(refused2.error, 'plan_required', 'after a cap stop the server wants the card again');
-  await scenario('inv-ok'); await capStop.getByRole('button', { name: 'Continue with a new plan' }).click();
-  const card2 = panel.getByRole('group', { name: 'Plan for this conversation' }); await card2.waitFor();
-  assert.match(await card2.innerText(), /Before it continues/); await card2.getByLabel('Cost cap per message').fill('0.40'); await card2.getByRole('button', { name: 'Update the plan' }).click();
-  await page.waitForFunction(() => document.querySelector('#chat-panel .chat-plan .inv-confirm')?.disabled === false && document.querySelector('#chat-panel #chat-plan-cap')?.value === '0.40');
-  await card2.getByRole('button', { name: 'Approve and continue' }).click();
-  await page.waitForFunction(() => document.querySelectorAll('#chat-panel .chat-turn[data-profile="investigate"]').length === 7); await idle();
-  assert.equal(await invTurns().last().locator('.chat-you p').innerText(), 'Please continue where you stopped.');
-  const calls = (await readFile(record, 'utf8')).trim().split('\n').map((l) => JSON.parse(l)), last = calls.at(-1);
-  assert(last.args.includes('--resume') && last.args[last.args.indexOf('--max-budget-usd') + 1] === '0.40', 'it resumed the same session with the new cap');
-
   // The tripwire: a change to the notebook during a run shows a banner; Restore puts it back.
   await scenario('inv-write-notebook|' + path.join(notebook, 'plan.md')); await composer.fill('Anything'); await page.keyboard.press('Enter');
   const trip = panel.locator('.inv-banner[data-kind="tripwire"]'); await trip.waitFor(); await idle();
@@ -187,9 +166,9 @@ try {
   assert.equal(await readFile(path.join(notebook, 'plan.md'), 'utf8'), '# Plan\n\nKeep this.\n');
 
   // A reload shows the questions and answers of this conversation (kept outside the repo); it is still selected.
-  await openPanel(); await page.waitForFunction(() => document.querySelectorAll('#chat-panel .chat-turn[data-profile="investigate"]').length === 8);
+  await openPanel(); await page.waitForFunction(() => document.querySelectorAll('#chat-panel .chat-turn[data-profile="investigate"]').length === 6);
   const questions = await invTurns().locator('.chat-you p').allInnerTexts();
-  assert.deepEqual(questions, ['How does login work?', 'Something slow', 'Look everywhere', 'Please continue where you stopped.', 'Explain it', 'Read everything', 'Please continue where you stopped.', 'Anything']);
+  assert.deepEqual(questions, ['How does login work?', 'Something slow', 'Look everywhere', 'Please continue where you stopped.', 'Explain it', 'Anything']);
   assert(path.relative(notebook, harness).startsWith('..'), 'the record is outside the notebook');
   await scenario('inv-ok');
   // After a reload the chip of the repo is back, restored from what the server says the conversation was approved for (display only); the approval still covers it: no card.

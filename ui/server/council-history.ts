@@ -1,6 +1,7 @@
 import {mkdir,lstat,readFile,rename,writeFile,unlink} from 'node:fs/promises';import path from 'node:path';import {randomUUID} from 'node:crypto';
 import type {SessionIndex} from './harness/session-index.ts';import {validSessionId} from '../shared/harness.ts';import {redact} from './providers/index.ts';import type {TurnResult,SafetyLabel} from './providers/turn.ts';
-export interface CouncilRun {id:string;question:string;notes:string[];startedAt:string;finishedAt:string;results:TurnResult[];/** Optional for older, already-completed records. Empty finishedAt means interrupted/in progress. */providers?:{id:string;safetyLabel:SafetyLabel}[]}
+type SavedTurnResult=TurnResult&{overCap?:boolean;warning?:string};
+export interface CouncilRun {id:string;question:string;notes:string[];startedAt:string;finishedAt:string;results:SavedTurnResult[];/** Optional for older, already-completed records. Empty finishedAt means interrupted/in progress. */providers?:{id:string;safetyLabel:SafetyLabel}[]}
 export interface CouncilRecord {v:1;runs:CouncilRun[];pruned:number}
 async function safe(dir:string,id:string){if(!validSessionId(id))throw Error('invalid_conversation');const folder=path.join(dir,'council'),file=path.join(folder,id+'.json');for(const p of [dir,folder,file]){try{const s=await lstat(p);if(s.isSymbolicLink()||(p===file&&(!s.isFile()||s.nlink!==1))||(p!==file&&!s.isDirectory()))throw Error('unsafe_history');}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}}return {folder,file};}
 /** Called as part of conversation Delete, before removing the project-local index entry. Never follows a link. */

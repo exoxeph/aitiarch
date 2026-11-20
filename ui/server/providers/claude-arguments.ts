@@ -15,9 +15,9 @@ export const chatSessionArguments=(p:{id:string;resume:boolean;addendumFile:stri
   ...(p.diagrams?['--tools','Read','--allowedTools','Read(./**)','--permission-mode','dontAsk']:['--tools','']),
   '--strict-mcp-config','--mcp-config','{"mcpServers":{}}','--setting-sources','','--settings','{"disableAllHooks":true}','--disable-slash-commands','--output-format','stream-json','--verbose','--include-hook-events','--include-partial-messages',
   ...modelArguments('claude',p.selection??{model:p.model??null,effort:null},p.effortSupported),p.resume?'--resume':'--session-id',p.id,'--append-system-prompt-file',p.addendumFile];/** An investigation harness session: Read, Grep and Glob only (reads scoped to the working folder, which is the app's snapshot), everything else
- *  denied without asking, no settings, MCP, hooks or slash commands, and a dollar cap. Same session flags and instruction file as chat. */
-export const investigateSessionArguments=(p:{id:string;resume:boolean;addendumFile:string;model?:string;budgetUsd:number}&ClaudeSelection)=>['-p','--safe-mode','--tools','Read,Grep,Glob',
+ *  denied without asking, no settings, MCP, hooks or slash commands. Same session flags and instruction file as chat. */
+export const investigateSessionArguments=(p:{id:string;resume:boolean;addendumFile:string;model?:string}&ClaudeSelection)=>['-p','--safe-mode','--tools','Read,Grep,Glob',
   '--allowedTools','Read(./**)','--disallowedTools','Bash,Write,Edit,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task','--permission-mode','dontAsk',
   '--strict-mcp-config','--mcp-config','{"mcpServers":{}}','--setting-sources','','--settings','{"disableAllHooks":true}','--disable-slash-commands',
-  '--max-budget-usd',p.budgetUsd.toFixed(2),'--output-format','stream-json','--verbose','--include-hook-events','--include-partial-messages',
+  '--output-format','stream-json','--verbose','--include-hook-events','--include-partial-messages',
   ...modelArguments('claude',p.selection??{model:p.model??null,effort:null},p.effortSupported),p.resume?'--resume':'--session-id',p.id,'--append-system-prompt-file',p.addendumFile];

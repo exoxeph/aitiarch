@@ -58,7 +58,7 @@ try{
   assert(await select.locator('option[value="codex"]').isDisabled());
   assert.equal(await select.locator('option[value="claude"]').isDisabled(),false);
   const text=await select.locator('option[value="codex"]').textContent();
-  assert.match(text,/snapshot-only reads.*pre-turn budget ceiling/);
+  assert.match(text,/native snapshot-only read boundary/);
   const row=surface.getByRole('group',{name:'Investigate',exact:true});
   await row.getByText('The saved Codex Investigate choice was replaced with the Claude default.').waitFor();
   await row.scrollIntoViewIfNeeded();

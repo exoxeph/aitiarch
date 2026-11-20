@@ -91,7 +91,7 @@ export function formatDoctor(report:DoctorReport):string{return [...report.check
   ...(row.assignmentNotice?[row.assignmentNotice]:[]),
   ...Object.entries(row.providerReasons??{}).map(([id,reason])=>{
    const untested=report.providers.find(provider=>provider.id===id)?.investigateHelp==='untested';
-   return `Codex ${roleDefinition(row.role).label}: ${untested?'untested; help advertises both requirements, but runtime verification is still required. ':''}${reason}`;
+   return `Codex ${roleDefinition(row.role).label}: ${untested?'untested; the native snapshot-only read boundary still needs runtime verification.':reason}`;
   }),
  ]),
  ...(report.codexSkills===undefined?[]:[report.codexSkills

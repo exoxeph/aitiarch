@@ -30,11 +30,10 @@ import {NOTESPACE_GUIDE,replyProfileInstruction} from '../../shared/notespace-gu
 const exec=promisify(execFile);
 const sha=(s:string)=>createHash('sha256').update(s).digest('hex');
 
-/** `turns` is a hidden safety backstop against a looping run, not a limit the user is shown; the user's limit is the cost cap (`budgetUsd`, editable). */
+/** `turns` bounds the number of turns before a looping investigation is stopped. */
 import {DEFAULT_PIPELINE_CONFIG,activePipelineConfig,withActivePrompt,type PipelineConfig} from '../../shared/pipeline-config.ts';
 export const INVESTIGATE_LIMITS=Object.freeze({turns:40,...DEFAULT_PIPELINE_CONFIG.investigate});
 const liveInstruction=()=>investigateInstruction();
-export const BUDGET_MIN=0.05,BUDGET_MAX=5;
 /** What the copy never contains, in the words the plan card shows. */
 export const EXCLUDED=['ignored files (by the repo\'s .gitignore)','.env files, and the .git, .claude and .codex folders','your notebook folder, if it is inside this repo','Aitiarch state: ui-state.json*',
  'keys: *.pem, *.key, *.p12, *.pfx, *.jks, *.keystore, id_*, *.private.*','secret stores: files named secrets or credentials (no extension, or .json, .yml, .yaml, .toml, .env; source code is copied), .npmrc, .netrc, .pypirc, .git-credentials, .aws, .ssh, .docker/config.json, kubeconfig, service-account*.json',
@@ -54,11 +53,11 @@ export function investigateInstruction(extra:readonly string[]=[],config:Pipelin
  return [...head,...extra,replyProfileInstruction('explain'),NOTESPACE_GUIDE,rules,suffix].join('\n\n');
 }
 
-export type InvestigateCode='not_investigation'|'invalid'|'repo'|'plan_required'|'plan_changed'|'busy'|'turn_limit'|'outside_path'|'tool_refused'|'isolation'|'budget'|'cancelled'|'timeout'|'provider_failed'|'nothing_to_restore';
+export type InvestigateCode='not_investigation'|'invalid'|'repo'|'plan_required'|'plan_changed'|'busy'|'turn_limit'|'outside_path'|'tool_refused'|'isolation'|'output_limit'|'cancelled'|'timeout'|'provider_failed'|'nothing_to_restore';
 // Display metadata only: never resolve this string or use it to decide permission.
 const displayPath=(raw:string)=>raw.replace(/[\u0000-\u001f\u007f-\u009f]/g,'').slice(0,300);
 export class InvestigateError extends Error {code:InvestigateCode;attemptedPath?:string;constructor(code:InvestigateCode,attemptedPath?:string){super(code);this.code=code;if(attemptedPath!==undefined)this.attemptedPath=displayPath(attemptedPath);}}
-export interface Plan {session:string;repo:string;files:number;bytes:number;skipped:Record<string,number>;excluded:string[];excludedFromCopy?:import('../../shared/harness.ts').CopyExclusions;budgetUsd:number;turnLimit:number;snapshotHash:string;planHash:string;investigateSettings?:InvestigateSettings;carryover?:InvestigateCarryover}
+export interface Plan {session:string;repo:string;files:number;bytes:number;skipped:Record<string,number>;excluded:string[];excludedFromCopy?:import('../../shared/harness.ts').CopyExclusions;turnLimit:number;snapshotHash:string;planHash:string;investigateSettings?:InvestigateSettings;carryover?:InvestigateCarryover}
 export interface ToolStep {tool:string;target:string;ok:boolean|null;/** Sanitised requested string, display only; never a read target. */attemptedPath?:string;/** Only a real permission denial by the CLI's rules. */denial?:string;/** Any other tool error (a path that does not exist, a directory read as a file...), cleaned of the copy's folder and redacted. */error?:string;/** The repo-relative path the call named, when it named one. */path?:string;/** Lines in the tool's result (the result itself never leaves the server). */lines?:number}
 /** What a turn had done when it was stopped. `text` is only what was written after the last tool call (the answer so far, often empty); the
  *  narration before the calls is in `trail`, in order. */
@@ -92,7 +91,7 @@ interface StreamHooks {cwd:string;turnLimit:number;onText:(t:string)=>void;onBlo
 export class InvestigateStream {
  private decoder=new StringDecoder('utf8');private pending='';private inited=false;private ids=new Set<string>();private byId=new Map<string,number>();private o:StreamHooks;
  private requestedPaths=new Map<number,string>();
- /** What the CLI reported at the end of the run (tokens and cost), also when the run stopped on the cost cap. Null when it never got that far. */
+ /** What the CLI reported at the end of the run (tokens and cost). Null when it never got that far. */
  reported:{usage:Record<string,unknown>|null;cost:number|null;model?:string}|null=null;
  readonly steps:ToolStep[]=[];unknown=0;result:{text:string;usage:Record<string,unknown>|null;cost:number|null;turns:number;denials:string[]}|null=null;
  constructor(o:StreamHooks){this.o=o;}
@@ -151,7 +150,7 @@ export class InvestigateStream {
   if(t==='result'){
    const cost=typeof e.total_cost_usd==='number'&&Number.isFinite(e.total_cost_usd)?e.total_cost_usd:null;
    this.reported={usage:e.usage&&typeof e.usage==='object'?e.usage:null,cost,...(validCatalogModelId(e.model)?{model:e.model}:{})};
-   if(e.subtype!=='success'||e.is_error===true||typeof e.result!=='string')throw new InvestigateError(/budget/i.test(st)?'budget':'provider_failed');
+   if(e.subtype!=='success'||e.is_error===true||typeof e.result!=='string')throw new InvestigateError('provider_failed');
    this.result={text:e.result,usage:e.usage&&typeof e.usage==='object'?e.usage:null,cost,turns:Number.isSafeInteger(e.num_turns)?e.num_turns:this.turns,
     denials:(Array.isArray(e.permission_denials)?e.permission_denials:[]).map((d:any)=>String(d?.tool_name??'?').slice(0,40))};
    return;
@@ -177,16 +176,16 @@ export interface InvestigateConfig {index:SessionIndex;dir:string;notebook:strin
  /** Earlier questions and final answers of a conversation, for a fresh CLI session after its profile changed. */
  carried?:(session:HarnessSession)=>Promise<{question:string;answer:string}[]>}
 /** What one run needs, whichever way it was authorised: an older confirmed investigation (the whole repo) or a granted conversation (the repo, or just the attached files). */
-interface RunSpec {id:string;repo:string;/** Only these repo files are in the copy; absent: the whole repo. */files?:string[];budgetUsd:number;investigateSettings?:InvestigateSettings;carryover?:InvestigateCarryover;
- /** Called when a run stops on its cost cap or the safety backstop: the next turn needs the card again. */onCapStop:()=>Promise<unknown>;
+interface RunSpec {id:string;repo:string;/** Only these repo files are in the copy; absent: the whole repo. */files?:string[];investigateSettings?:InvestigateSettings;carryover?:InvestigateCarryover;
+ /** Called when a run stops on the turn limit: the next turn needs the card again. */onTurnLimit:()=>Promise<unknown>;
  /** The attached files the run is told to start with (the whole copy when the repo is attached too). */focus?:string[];
  /** The one line that starts the message: what was attached, and the diagrams withheld because the repo is. Never any file text. */prefix?:string}
 export class InvestigateService {
- private o:InvestigateConfig;/** The saved pipeline settings (investigate budget and timeout) are read each time, so a change applies from the next turn; an explicit limits option still wins. */private get limits():typeof INVESTIGATE_LIMITS{return {...INVESTIGATE_LIMITS,...activePipelineConfig().investigate,...this.o.limits};}private plans=new Map<string,Plan>();private running=new Map<string,AbortController>();
+ private o:InvestigateConfig;/** Read the saved timeout for each turn and prefer explicit limits when supplied. */private get limits():typeof INVESTIGATE_LIMITS{return {...INVESTIGATE_LIMITS,...activePipelineConfig().investigate,...this.o.limits};}private plans=new Map<string,Plan>();private running=new Map<string,AbortController>();
  private last=new Map<string,{changes:Drift;backup:string}>();
  private ledger:LedgerStore;private totals?:Promise<InvestigateUsage>;
  constructor(o:InvestigateConfig){this.o=o;this.ledger=new LedgerStore(o.notebook);}
- /** What Investigate turns have used, from the notebook's ledger (so it survives a restart). Never part of a chat's token budget. */
+ /** What Investigate turns have used, from the notebook's ledger (so it survives a restart). */
  usage():Promise<InvestigateUsage>{return this.totals??=this.loadUsage();}
  private async loadUsage():Promise<InvestigateUsage>{
   const sum:InvestigateUsage={turns:0,input:0,cached:0,output:0,costUsd:0,unreportedTurns:0};
@@ -230,11 +229,11 @@ export class InvestigateService {
  }
  /** The turns of an investigation (question, answer or how it stopped), kept outside the repo so a reloaded panel shows them. */
  private turnsFile(id:string){if(!/^[0-9a-f-]{36}$/.test(id))throw new InvestigateError('not_investigation');return path.join(this.o.dir,'investigations',id+'.json');}
- /** The turns this conversation ran with Investigate, as kept (read-only, the app's own record). Any conversation of the project may have some, also one whose grant was cleared since (a cap stop): its history stays. */
+ /** The turns this conversation ran with Investigate, as kept (read-only, the app's own record). Any conversation of the project may have some, also one whose grant was cleared after a turn limit. */
  async turns(id:string):Promise<InvestigateTurn[]>{const s=await this.o.index.get(id);if(!s)throw new InvestigateError('not_investigation');return this.storedTurns(id);}
  private async storedTurns(id:string):Promise<InvestigateTurn[]>{try{const d=JSON.parse(await readFile(this.turnsFile(id),'utf8'));return d?.v===1&&Array.isArray(d.turns)?d.turns:[];}catch{return [];}}
  private async saveTurn(id:string,turn:InvestigateTurn){
-  const all=await this.storedTurns(id);all.push(turn); // read the record itself: a grant cleared by this very turn (a cap stop) must never empty the historywhile(all.length>100)all.shift();
+  const all=await this.storedTurns(id);all.push(turn); // Read the history even when this turn cleared the grant.
   const f=this.turnsFile(id);await mkdir(path.dirname(f),{recursive:true});await writeFile(f+'.tmp',JSON.stringify({v:1,turns:all}));await rename(f+'.tmp',f);
  }
  /** A read-only, redacted excerpt of the real repo file around a line (for a file claim). Same rules as claim checking. */
@@ -245,16 +244,13 @@ export class InvestigateService {
   return {path:rel,line,from,lines:lines.slice(from-1,to).map(l=>redact(l).slice(0,400))};
  }
  /** Syncs the copy and returns what the card shows. Its hash is what the user confirms. */
- async plan(id:string,budgetUsd?:unknown):Promise<Plan>{
+ async plan(id:string):Promise<Plan>{
   const s=await this.session(id),d=this.snapshotFolder(s.repo);
-  const budget=budgetUsd===undefined||budgetUsd===null?s.budgetUsd??this.limits.budgetUsd:Number(budgetUsd);
-  if(!Number.isFinite(budget)||budget<BUDGET_MIN||budget>BUDGET_MAX)throw new InvestigateError('invalid');
-  const r=await syncSnapshot(s.repo,d.files,d.manifest,undefined,this.o.notebook),capped=Math.round(budget*100)/100;
-  // The cost cap is part of the plan the user confirms, so changing it changes the hash. The backstop is kept in the plan but never shown.
+  const r=await syncSnapshot(s.repo,d.files,d.manifest,undefined,this.o.notebook);
   const investigateSettings=await this.o.investigateSettings?.();
   const carryover=await this.legacyCarryover(s,investigateSettings?.key);
   const historyHash=carryoverHash(carryover);
-  const core={repo:s.repo,files:r.files,excluded:EXCLUDED,budgetUsd:capped,turnLimit:this.limits.turns,snapshotHash:r.hash,...(investigateSettings?{investigateSettings}:{})};
+  const core={repo:s.repo,files:r.files,excluded:EXCLUDED,turnLimit:this.limits.turns,snapshotHash:r.hash,...(investigateSettings?{investigateSettings}:{})};
   const plan:Plan={session:id,...core,bytes:r.bytes,skipped:r.skipped,excludedFromCopy:r.excludedFromCopy,...(carryover?{carryover}:{}),planHash:sha(JSON.stringify({...core,...(historyHash?{historyHash}:{})}))};this.plans.set(id,plan);return plan;
  }
  async confirm(id:string,planHash:unknown){
@@ -262,7 +258,7 @@ export class InvestigateService {
   if(!p||p.planHash!==planHash||p.investigateSettings?.key!==(await this.o.investigateSettings?.())?.key)throw new InvestigateError('plan_changed');
   const reviewed=carryoverHash(p.carryover);
   if(reviewed!==carryoverHash(await this.legacyCarryover(await this.session(id),p.investigateSettings?.key)))throw new InvestigateError('plan_changed');
-  await this.o.index.confirm(id,p.planHash,p.budgetUsd,p.investigateSettings?.key,reviewed);return p;
+  await this.o.index.confirm(id,p.planHash,p.investigateSettings?.key,reviewed);return p;
  }
  private legacyCarryover(s:HarnessSession&{repo:string},settingsKey?:string){
   return investigateCarryover(s,this.o.dir,s.repo,undefined,settingsKey,this.o.carried);
@@ -271,7 +267,7 @@ export class InvestigateService {
   *  as soon as that session's turn starts. */
  private early=new Map<string,number>();
  cancel(id:string){const c=this.running.get(id);if(c)c.abort();else this.early.set(id,Date.now());}
- /** An older investigation: it runs on the plan it confirmed. With the gate present its rights are read the same way as everything else's (a confirmed plan is repo access at its cap). */
+ /** An older investigation: it runs on the plan it confirmed. With the gate present its rights are read the same way as everything else's (a confirmed plan is repo access). */
  async send(id:string,question:unknown,emit:(e:InvestigateEvent)=>void,signal?:AbortSignal):Promise<void>{
   if(typeof question!=='string'||!question.trim()||question.length>4000)throw new InvestigateError('invalid');
   const s=await this.session(id);
@@ -281,9 +277,9 @@ export class InvestigateService {
   else if(!s.confirmed)throw new InvestigateError('plan_required');
   const carryover=await this.legacyCarryover(s,investigateSettings?.key);
   if(carryover&&carryoverHash(carryover)!==s.investigateHistoryHash)throw new InvestigateError('plan_changed');
-  return this.run({id,repo:s.repo,budgetUsd:s.budgetUsd??this.limits.budgetUsd,investigateSettings,carryover,onCapStop:()=>this.o.index.unconfirm(id)},question,emit,signal);
+  return this.run({id,repo:s.repo,investigateSettings,carryover,onTurnLimit:()=>this.o.index.unconfirm(id)},question,emit,signal);
  }
- /** A turn of a conversation that carries files or the repo. The gate has already decided it is covered; it runs at exactly the grant's cap, and with files only it reads a copy of just those files. */
+ /** A turn of a conversation that carries files or the repo. The gate has already decided it is covered; with files only it reads a copy of just those files. */
  async sendGranted(auth:Authorized,question:unknown,emit:(e:InvestigateEvent)=>void,signal?:AbortSignal,withheld?:{n:number;title:string}[]):Promise<void>{
   if(typeof question!=='string'||!question.trim()||question.length>4000)throw new InvestigateError('invalid');
   if(auth.profile!=='investigate'||!auth.repo)throw new InvestigateError('not_investigation');
@@ -292,7 +288,7 @@ export class InvestigateService {
    // every diagram of the note is named, each withheld with the reason, in the same words as the chat's editor line (D3 'title' withheld: <reason>.)
    ...(withheld?.length?[withheld.map(d=>`D${d.n} '${redact(d.title).replace(/[\r\n\]]/g,' ').replace(/'/g,'\u2019').slice(0,60)}' withheld: ${WITHHELD_WITH_REPO}.`).join(' ')]:[])].join('\n');
   if(this.o.investigateSettings&&!auth.investigateSettings)throw new InvestigateError('plan_required');
-  return this.run({id:auth.session.id,repo:auth.repo,...(scoped?{files:scoped}:{}),...(auth.files.length?{focus:auth.files}:{}),budgetUsd:auth.grant.budgetUsd,investigateSettings:auth.investigateSettings,carryover:auth.carryover,onCapStop:()=>this.o.index.clearGrant(auth.session.id),prefix:line},question,emit,signal);
+  return this.run({id:auth.session.id,repo:auth.repo,...(scoped?{files:scoped}:{}),...(auth.files.length?{focus:auth.files}:{}),investigateSettings:auth.investigateSettings,carryover:auth.carryover,onTurnLimit:()=>this.o.index.clearGrant(auth.session.id),prefix:line},question,emit,signal);
  }
  private async run(p:RunSpec,question:string,emit:(e:InvestigateEvent)=>void,signal?:AbortSignal):Promise<void>{
   const id=p.id;
@@ -300,7 +296,7 @@ export class InvestigateService {
   const controller=new AbortController(),abort=()=>controller.abort();signal?.addEventListener('abort',abort,{once:true});this.running.set(id,controller);
   const asked0=this.early.get(id);this.early.delete(id);if(asked0!==undefined&&Date.now()-asked0<5000)controller.abort();
   const d=this.snapshotFolder(p.repo,p.files),backup=path.join(this.o.dir,'tripwire',id,'before');let before:Record<string,string>|null=null,started=false,turnDir:string|undefined;
-  let stream:InvestigateStream|undefined,trail:TrailItem[]=[];const asked=redact(question.trim()),at=new Date().toISOString(),budgetUsd=p.budgetUsd,only=p.files?new Set(p.files):undefined;
+  let stream:InvestigateStream|undefined,trail:TrailItem[]=[];const asked=redact(question.trim()),at=new Date().toISOString(),only=p.files?new Set(p.files):undefined;
   const tripwire=async():Promise<Tripwire|undefined>=>{if(!before)return undefined;const notebook=await folderChanges(this.o.notebook,before),snapshot=await snapshotDrift(d.files,d.manifest);this.last.set(id,{changes:notebook,backup});await this.savePending(id,notebook);return {notebook,snapshot};};
   try{
    await syncSnapshot(p.repo,d.files,d.manifest,undefined,this.o.notebook,only); // re-sync by hash before every turn
@@ -312,7 +308,7 @@ export class InvestigateService {
    else if(p.focus?.length)extra.push('The user attached these files; start with them:\n'+p.focus.map(f=>'- '+f).join('\n'));
    if(p.carryover?.text)extra.push(p.carryover.text);
    await writeFile(file,investigateInstruction(extra),{mode:0o600});
-   if(this.o.gate)await appendLedger(this.ledger,{id:randomUUID(),inkId:'investigate-'+id,requestId:randomId(),note:'',event:'conversation_turn',at,conv:{session:id,profile:'investigate',files:p.files?.length??p.focus?.length??0,notes:0,repo:!p.files,diagrams:0,fresh:cli.fresh,budgetUsd}});
+   if(this.o.gate)await appendLedger(this.ledger,{id:randomUUID(),inkId:'investigate-'+id,requestId:randomId(),note:'',event:'conversation_turn',at,conv:{session:id,profile:'investigate',files:p.files?.length??p.focus?.length??0,notes:0,repo:!p.files,diagrams:0,fresh:cli.fresh}});
    const gate=new StreamGate({instruction:liveInstruction()}),thinking=new StreamGate({instruction:liveInstruction()});
    // Text goes through the gate (redaction, the echo guard) into the trail. Whatever the gate holds back is released when a tool call or a new
    // text block starts (a space or a blank line is pushed), so narration lands before the call it belongs to and paragraphs stay separate.
@@ -327,12 +323,12 @@ export class InvestigateService {
     const selection=p.investigateSettings
      ? {selection:{model:p.investigateSettings.model,effort:p.investigateSettings.effort},effortSupported:this.o.effortSupported}
      : this.o.model?{model:this.o.model}:{};
-    const child=spawnInvestigateSession({provider:DEFAULT_PIPELINE_CONFIG.roles.investigate,command:this.o.command,prefixArgs:this.o.prefixArgs},{id:cli.id,resume:cli.resume,addendumFile:file,budgetUsd,...selection},{cwd,env:env(),detached:process.platform!=='win32'},cwd);
+    const child=spawnInvestigateSession({provider:DEFAULT_PIPELINE_CONFIG.roles.investigate,command:this.o.command,prefixArgs:this.o.prefixArgs},{id:cli.id,resume:cli.resume,addendumFile:file,...selection},{cwd,env:env(),detached:process.platform!=='win32'},cwd);
     let failure:InvestigateError|undefined,killing:Promise<void>=Promise.resolve(),bytes=0;
     const stop=(code:InvestigateCode,attemptedPath?:string)=>{if(failure)return;failure=new InvestigateError(code,attemptedPath);if(child.pid)killing=killTree(child.pid);};
     const timer=setTimeout(()=>stop('timeout'),this.limits.timeoutMs),onAbort=()=>stop('cancelled');controller.signal.addEventListener('abort',onAbort,{once:true});
     if(controller.signal.aborted)onAbort(); // cancelled while the copy was syncing: an abort that already happened fires no event
-    child.stdout.on('data',(b:Buffer)=>{if(failure)return;bytes+=b.length;if(bytes>4*1024*1024)return stop('budget');try{stream!.push(b);}catch(e){stop(e instanceof InvestigateError?e.code:'isolation',e instanceof InvestigateError?e.attemptedPath:undefined);}});
+    child.stdout.on('data',(b:Buffer)=>{if(failure)return;bytes+=b.length;if(bytes>4*1024*1024)return stop('output_limit');try{stream!.push(b);}catch(e){stop(e instanceof InvestigateError?e.code:'isolation',e instanceof InvestigateError?e.attemptedPath:undefined);}});
     child.stderr.on('data',()=>{});child.stdin.on('error',()=>{});
     child.on('error',()=>{failure??=new InvestigateError('provider_failed');});
     child.once('close',async code=>{clearTimeout(timer);controller.signal.removeEventListener('abort',onAbort);await killing;
@@ -352,8 +348,8 @@ export class InvestigateService {
    if(e instanceof CliPlanChanged)throw new InvestigateError('plan_changed');
    const code:InvestigateCode=e instanceof InvestigateError?e.code:'provider_failed',display=e instanceof InvestigateError&&e.attemptedPath!==undefined?{attemptedPath:e.attemptedPath}:{};
    const t=await tripwire().catch(()=>undefined),partial:PartialTurn={text:answerTail(trail),steps:stream?.steps??[],turns:stream?.turns??0,trail};
-   // A stop on the cost cap or the safety backstop needs a fresh confirmed plan (a new cap) before the same session continues.
-   if(code==='budget'||code==='turn_limit')await p.onCapStop().catch(()=>{});
+   // A stop on the turn limit needs a fresh confirmed plan before the same session continues.
+   if(code==='turn_limit')await p.onTurnLimit().catch(()=>{});
    const stoppedId=randomId();
    await this.saveTurn(id,{id:stoppedId,question:asked,at,stopped:{code,partial,...display}}).catch(()=>{});
    if(started)await this.recordTurn(id,stoppedId,code,stream?.reported??null); // nothing is recorded for a turn that was stopped before the CLI started: it cost nothing
