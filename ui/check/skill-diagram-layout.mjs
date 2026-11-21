@@ -40,6 +40,7 @@ try {
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   const context = await browser.newContext({ viewport: { width: Number(process.env.W || 1500), height: Number(process.env.H || 900) } }), page = await context.newPage();
   page.setDefaultTimeout(15000);
+  await page.addInitScript(() => localStorage.setItem('aitiarch.review-before-send', '1'));
   await page.goto(base + '/?debug'); await page.waitForFunction(() => window.__aitiarch?.['fixture.md']);
   const select = (a, b) => page.evaluate(([a, b]) => { const v = window.__aitiarch['fixture.md'].view; v.dispatch({ selection: { anchor: a, head: b }, scrollIntoView: true }); v.focus(); }, [a, b]);
   const range = (n) => { const from = text.indexOf(paras[n - 1]); return [from, from + paras[n - 1].length]; };

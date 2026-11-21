@@ -56,15 +56,14 @@ try {
   const ready = () => page.waitForFunction(() => { const t = document.querySelector('#chat-panel .chat-composer textarea'); return t && !t.disabled; });
   const done = () => page.evaluate(() => document.querySelectorAll('#chat-panel .chat-turn[data-status="complete"]').length);
   const settled = (n) => page.waitForFunction((k) => document.querySelectorAll('#chat-panel .chat-turn[data-status="complete"]').length > k, n);
-  /** Types a question; then clicks Send on the review card when one is shown ("Don't ask again" ticked the first time). */
-  let reviewed = false;
   const ask = async (q, { expectCard = false } = {}) => {
     await ready(); const before = await done(); await composer().fill(q); await composer().press('Enter');
     const card = panel.getByRole('group', { name: 'Plan for this conversation' }), review = panel.getByRole('region', { name: 'What will be sent' });
     await page.waitForFunction((k) => document.querySelector('#chat-panel .chat-plan') || document.querySelector('#chat-panel .chat-review') || document.querySelector('#chat-panel .chat-turn[data-status="streaming"]') || document.querySelectorAll('#chat-panel .chat-turn[data-status="complete"]').length > k, before);
     const showedCard = await card.count() > 0;
     assert.equal(showedCard, expectCard, `"${q}": the plan card ${expectCard ? 'is' : 'is not'} shown`);
-    return { card, review, finish: async () => { if (await review.count()) { if (!reviewed) { await review.getByRole('checkbox').check(); reviewed = true; } await review.getByRole('button', { name: await reviewSendName(review), exact: true }).click(); } await settled(before); } };
+    assert.equal(await review.count(), 0, 'the default flow needs no separate send review');
+    return { card, finish: () => settled(before) };
   };
 
   await page.goto(url); await page.waitForSelector('.cm-editor'); await openNote('plan.md');
@@ -91,9 +90,10 @@ try {
   await scenario('slow-start');
   let t = await ask('What do the plan and the ideas say together?');
   // 6. The wait line: from send until the first text, in whole seconds.
-  if (await t.review.count()) { await t.review.getByRole('checkbox').check(); reviewed = true; const before = await done(); await t.review.getByRole('button', { name: await reviewSendName(t.review), exact: true }).click();
-    const wait = panel.locator('[data-wait]'); await wait.waitFor(); await page.waitForFunction(() => /Sent, waiting for the answer... · [12]s/.test(document.querySelector('#chat-panel [data-wait]')?.textContent ?? ''));
-    report.wait = await wait.innerText(); await panel.screenshot({ path: path.join(output, 'box-wait.png') }); await settled(before); }
+  const wait = panel.locator('[data-wait]'); await wait.waitFor();
+  await page.waitForFunction(() => /Sent, waiting for the answer\.\.\. · [12]s/.test(document.querySelector('#chat-panel [data-wait]')?.textContent ?? ''));
+  report.wait = await wait.innerText(); await panel.screenshot({ path: path.join(output, 'box-wait.png') });
+  await t.finish();
   assert.equal(await panel.locator('[data-wait]').count(), 0, 'the wait line goes when the text comes');
   let c = (await calls()).at(-1); assert.equal(arg(c, '--tools'), '', 'tool-less'); assert(c.addendum.includes('# Ideas'), 'the picked note went with it');
   await page.waitForFunction(() => /What do the plan and the ideas say/.test(document.querySelector('#chat-panel .chat-pick-trigger')?.textContent ?? ''));
@@ -117,10 +117,9 @@ try {
   await openNote('flow.md'); await panel.locator('.chat-pick-trigger').click(); await panel.getByRole('button', { name: 'New', exact: true }).click(); await page.waitForFunction(() => /Conversation 2/.test(document.querySelector('#chat-panel .chat-pick-trigger')?.textContent ?? ''));
   await scenario('dg-read'); t = await ask('What does the diagram show?', { expectCard: true });
   assert.equal(await t.card.getAttribute('data-profile'), 'diagrams'); assert.match(await text(t.card), /Before Claude opens diagrams/); assert.match(await text(t.card), /open the pictures of this note's diagrams with Read/);
-  assert.equal(await text(t.card.locator('[data-plan="diagrams"]')), "Claude may open this diagram: D1 'pipeline' (up to $0.50). It opens one only when your question needs it.", 'the card lists the diagrams of the open note, as the review does');
+  assert.equal(await text(t.card.locator('[data-plan="diagrams"]')), "Claude may open this diagram: D1 'pipeline'. It opens one only when your question needs it.", 'the card lists the diagram of the open note');
   await panel.screenshot({ path: path.join(output, 'box-diagram-card.png') });
   let before4 = await done(); await t.card.getByRole('button', { name: 'Approve and send' }).click();
-  if (await t.review.count()) await t.review.getByRole('button', { name: await reviewSendName(t.review), exact: true }).click();
   await settled(before4); c = (await calls()).at(-1); assert.equal(arg(c, '--tools'), 'Read', 'the diagram turn ran with Read');
   assert.match(await text(panel.locator('.chat-turn').last().locator('.chat-opened')), /Opened D1 'pipeline'/);
   t = await ask('And again?'); await t.finish(); c = (await calls()).at(-1); assert.equal(arg(c, '--tools'), 'Read', 'no card the second time: the grant covers it');
@@ -189,5 +188,3 @@ try {
   console.log(JSON.stringify({ pass: true, ...report }, null, 1));
   await context.close();
 } finally { watcher.stop(); await app.close(); await browser.close(); for (const d of [notebook, repo, harness, scratch]) await rm(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
-
-async function reviewSendName(review){return (await review.locator('.chat-review-lead').innerText()).includes('Demo mode: no model is called')?'Send (demo, no model)':'Send to Claude';}

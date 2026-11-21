@@ -35,6 +35,7 @@ async function inApp(scenario, run) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } }), page = await context.newPage();
     page.setDefaultTimeout(15000);
     page.on('request', r => { if (!r.url().startsWith('http://127.0.0.1') && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) external.push(r.url()); });
+    await page.addInitScript(() => localStorage.setItem('aitiarch.review-before-send', '1'));
     await page.goto(url); await page.waitForSelector('.cm-editor');
     const panel = page.locator('#chat-panel');
     await page.getByRole('button', { name: /^Chat/ }).click(); await panel.waitFor();

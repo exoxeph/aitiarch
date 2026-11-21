@@ -46,8 +46,12 @@ function makeFixture(eol, bom) {
 async function startServer(root) {
   const config = path.join(path.dirname(root), "config");
   await saveMachineSetup(config,{...defaultMachineSetup(),setupSeen:true});
+  // Explicit non-executable overrides keep this AI-off check independent of installed CLIs.
+  const disabledCli = path.join(root, "check.md");
+  const args = [path.join(uiDir, "server", "main.ts"), "--root", root, "--port", "0", "--no-open",
+    "--claude", disabledCli, "--codex", disabledCli, "--kiro", disabledCli];
   return new Promise((resolve, reject) => {
-    const proc = spawn(process.execPath, [path.join(uiDir, "server", "main.ts"), "--root", root, "--port", "0", "--no-open"], { cwd: uiDir, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, AITIARCH_TEST:"1", AITIARCH_CONFIG_DIR: config } }); // a temp registry, never the user's
+    const proc = spawn(process.execPath, args, { cwd: uiDir, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, AITIARCH_TEST:"1", AITIARCH_CONFIG_DIR: config } }); // a temp registry, never the user's
     let buf = "";
     proc.stdout.on("data", (d) => {
       buf += d;

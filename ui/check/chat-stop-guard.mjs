@@ -35,6 +35,7 @@ try{
   const context=await browser.newContext({viewport:{width,height}}),page=await context.newPage();page.setDefaultTimeout(8000);
   let cancels=0;page.on('request',r=>{if(new URL(r.url()).pathname==='/api/chat/cancel')cancels++;});
   try{
+   await page.addInitScript(() => localStorage.setItem('aitiarch.review-before-send', '1'));
    await page.goto(`http://127.0.0.1:${await app.listen(0)}/?debug=1`);await page.waitForSelector('.cm-editor');
    await page.evaluate(()=>{
     window.__stopClicks=[];

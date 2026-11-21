@@ -82,7 +82,7 @@ try {
   // 2. Open B and ask about D1: the card lists B's diagrams (the untitled one under its fallback label); approving it opens B's pictures; the row "Opened D1" shows.
   await openNote('b.md'); await scenario('dg-read');
   t = await ask('What does D1 show?', { card: true });
-  assert.equal(await diagramsLine(t), "Claude may open these diagrams: D1 'alpha-skill', D2 'Diagram 2 under B' (up to $0.50). It opens one only when your question needs it.");
+  assert.equal(await diagramsLine(t), "Claude may open these diagrams: D1 'alpha-skill', D2 'Diagram 2 under B'. It opens one only when your question needs it.");
   assert.equal(await t.plan.locator('.chat-plan-withheld').count(), 0, 'nothing of B is withheld');
   await panel.screenshot({ path: path.join(output, 'open-note-card-b.png') });
   await t.approve(); await t.send(); c = (await calls()).at(-1);
@@ -101,7 +101,7 @@ try {
   const refused = await put('/api/conversation/turn', { conversationId: session, path: 'a.md', openNote: 'c.md', attachments: {}, text: 'q', id: 'm-direct', editor: { path: 'c.md', title: 'C' } });
   assert.equal(refused.status, 409); assert.equal(refused.body.error, 'plan_required'); assert.deepEqual(refused.body.plan.openDiagrams, [{ n: 1, title: 'gamma-skill' }]);
   t = await ask('What does C show?', { card: true });
-  assert.equal(await diagramsLine(t), "Claude may open this diagram: D1 'gamma-skill' (up to $0.50). It opens one only when your question needs it.", "C's diagram only, not B's");
+  assert.equal(await diagramsLine(t), "Claude may open this diagram: D1 'gamma-skill'. It opens one only when your question needs it.", "C's diagram only, not B's");
   await t.approve(); await t.send(); c = (await calls()).at(-1); assert.equal(arg(c, '--tools'), 'Read'); assert.deepEqual(c.cwdFiles.map((f) => f.name), ['d1.png']);
   await openNote('b.md'); t = await ask('Back to B, D1 again?', { card: true });
   assert.match(await diagramsLine(t), /D1 'alpha-skill', D2 'Diagram 2 under B'/, 'B needs its card again: one note\'s approval at a time');

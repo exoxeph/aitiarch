@@ -125,6 +125,7 @@ try{
  const send=panel.getByRole('button',{name:'Send message'});assert.equal(await send.isDisabled(),true);
  await panel.locator('.chat-suggestion').first().click();
  const composer=panel.getByRole('textbox',{name:'Message Aitiarch AI'});assert.ok((await composer.inputValue()).length>5);
+ await page.evaluate(() => localStorage.setItem('aitiarch.review-before-send', '1'));
  await composer.press('Enter');
  const reviewCard=panel.getByRole('region',{name:'What will be sent'});await reviewCard.waitFor(); // Enter prepares a review; nothing is sent until Send
  await reviewCard.getByRole('button',{name:'Cancel'}).click();assert.ok((await composer.inputValue()).length>5,'cancelling a review gives the question back');

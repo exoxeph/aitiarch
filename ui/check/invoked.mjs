@@ -34,6 +34,7 @@ try {
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
   page.setDefaultTimeout(6000);
+  await page.addInitScript(() => localStorage.setItem('aitiarch.review-before-send', '1'));
   await page.goto(url); await page.waitForSelector('.cm-editor');
   const select = async quote => {
     await page.evaluate(q => {

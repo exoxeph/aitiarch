@@ -86,6 +86,7 @@ try {
 
   // 1. Lazy pictures: the diagrams were saved as svg only, so no picture exists until their note is opened; then the three drawable diagrams get a PNG, the broken one gets none and is not retried.
   assert.deepEqual((await readdir(path.join(notebook, 'assets'))).filter((n) => n.endsWith('.png')), [three[2].base + '.png'], 'no picture before the note is opened, apart from the oversize one placed for the D3 case');
+  await page.addInitScript(() => localStorage.setItem('aitiarch.review-before-send', '1'));
   await page.goto(url); await page.waitForFunction(() => document.querySelector('.cm-editor') && window.__aitiarch);
   await page.getByRole('button', { name: /^Chat/ }).click(); await panel.waitFor();
   await openNote('plan.md');

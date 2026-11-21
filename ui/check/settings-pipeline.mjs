@@ -25,6 +25,7 @@ let browser;
 try{
  const url='http://127.0.0.1:'+await app.listen(0);browser=await chromium.launch({channel:'msedge',headless:true});
  const page=await browser.newPage({viewport:{width:1280,height:900}});page.setDefaultTimeout(12000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.addInitScript(() => localStorage.setItem('aitiarch.review-before-send', '1'));
  const boot=async()=>{await page.goto(url+'/?debug=1');await page.waitForSelector('.cm-editor');};
  const dialog=page.getByRole('dialog',{name:'AI settings'}),panel=page.locator('#chat-panel');
  const openSettings=async()=>{await page.getByRole('button',{name:'Notes menu',exact:true}).click();await page.getByRole('button',{name:'AI settings'}).click();await dialog.waitFor();await dialog.getByRole('tab',{name:'Pipeline'}).click();await page.waitForFunction(()=>{const select=document.querySelector('#pipeline-answerer');return select&&!select.disabled;});};

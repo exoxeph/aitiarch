@@ -37,6 +37,7 @@ try {
   const url = `http://127.0.0.1:${await app.listen(0)}/?debug=1`;
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+  await page.addInitScript(() => localStorage.setItem('aitiarch.review-before-send', '1'));
   await page.goto(url); await page.waitForSelector('.cm-editor'); await page.locator('.margin-card.thought-blob').first().waitFor();
   await page.waitForTimeout(500);
   const rects = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.margin-card.thought-blob')].map(b => {

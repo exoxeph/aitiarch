@@ -68,7 +68,7 @@ it('takes safety labels from the config, so a provider node cannot drift from it
  expect(safetyLabelOf(nodeById('council-codex')!)).toBe(DEFAULT_PIPELINE_CONFIG.safetyLabels.codex);
  expect(safetyLabelOf(nodeById('council-kiro')!)).toBe('host-gated');
  expect(safetyLabelOf(nodeById('ledger')!)).toBeNull();
- expect(fieldsOf(nodeById('council-codex')!).map(f=>f.unit)).toEqual(['tokens','ms']);
+ expect(fieldsOf(nodeById('council-codex')!).map(f=>f.unit)).toEqual(['ms']);
 });
 
 // Every test runs with the app's config folder pointing at a temp folder: nothing here may touch the real one.
@@ -98,10 +98,10 @@ it('the corrected wording stays true to the code it was checked against',()=>{
  has('ledger','whether it finished','which notes were read','never records what was asked or answered');
  expect(nodeById('ledger')!.lockedReason).toMatch(/no setting/);expect(nodeById('ledger')!.lockedReason).toMatch(/new events/);
  has('council','one to three','cannot be verified','discarded','Council history, not the ledger');
- has('council-codex','three blocked code attempts','not a no-read guarantee','0.167.0','keeps the answer and revokes the approval');
- has('council-kiro','any tool attempt','tool list must be empty','keeps the answer and revokes the approval');
- has('council-claude','after the turn','only hard stop','discarded');
- for(const id of ['council-claude','council-codex','council-kiro'])has(id,'after the turn','only hard stop');
+ has('council-codex','three blocked code attempts','not a no-read guarantee','0.167.0');
+ has('council-kiro','any tool attempt','tool list must be empty');
+ has('council-claude','no-tools fence');
+ for(const id of ['council-claude','council-codex','council-kiro'])has(id,'deadline','reply size limit','usage to the ledger');
  has('diagram-route','12 files','outside the folder','hooks or denials','changed folder','withheld diagram','passed to Claude');
  has('fence_flags','diagram fence');
  expect(nodeById('fence_flags')!.source).toContain('server/providers/claude-arguments.ts');

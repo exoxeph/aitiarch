@@ -25,6 +25,7 @@ let browser;
 try{
  browser=await chromium.launch({channel:'msedge',headless:true});const page=await browser.newPage({viewport:{width:1440,height:1000}});page.setDefaultTimeout(8000);
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.addInitScript(() => localStorage.setItem('aitiarch.review-before-send', '1'));
  await page.goto(`http://127.0.0.1:${await app.listen(0)}/?debug=1`);await page.waitForSelector('.cm-editor');
  // Thoughts open from their blob; a check opens one by id (the event the blob's open button sends).
  const panel=page.locator('.thought-chat');
@@ -80,17 +81,19 @@ try{
  // Failure labels for both providers, including interrupted and changed formats.
  const labels=['Provider disabled.','Provider unavailable.','Hourly cap reached.','Plan usage limit reached.','Answer rejected by validation.','Request interrupted.','Provider format changed'];
  for(let n=1;n<=14;n++){await openIdx(n);await panel.getByText(new RegExp(labels[(n-1)%7].replaceAll('.','\\.'))).waitFor();}
+ const prepareReply=page.locator('.writeback').getByRole('button',{name:'Send reply',exact:true});
+ const reviewedReply=page.getByRole('region',{name:'Review thread request'}).getByRole('button',{name:'Send reply',exact:true});
  // A thread from the other provider requires one explicit directed confirmation.
- await openIdx(8);await page.getByLabel('Write back').fill('Synthetic follow-up question.');await page.getByRole('button',{name:'Review reply',exact:true}).click();
- await page.getByRole('region',{name:'Review thread request'}).waitFor();assert(await page.getByRole('button',{name:'Send reply',exact:true}).isDisabled());
- await page.getByRole('checkbox').check();await page.getByRole('button',{name:'Send reply',exact:true}).click();await waitPending();pending.shift()();
+ await openIdx(8);await page.getByLabel('Write back').fill('Synthetic follow-up question.');await prepareReply.click();
+ await reviewedReply.waitFor();assert(await reviewedReply.isDisabled());
+ await page.getByRole('checkbox').check();await reviewedReply.click();await waitPending();pending.shift()();
  await panel.locator('.extra-answers:not([open]) summary').click();await panel.getByText('Synthetic accepted answer 3.',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Skip takeaway',exact:true}).click();await page.getByRole('button',{name:'Request closing summary',exact:true}).click();
- assert.equal(await page.getByRole('checkbox').count(),0,'confirmed provider transition is not repeated');await page.getByRole('button',{name:'Send reply',exact:true}).click();
+ assert.equal(await page.getByRole('checkbox').count(),0,'confirmed provider transition is not repeated');await reviewedReply.click();
  await waitPending();pending.shift()();await panel.getByText('Synthetic accepted answer 4.',{exact:true}).waitFor();
  assert.equal(await page.getByLabel('Your takeaway',{exact:true}).count(),0);await page.getByRole('button',{name:'Reopen takeaway',exact:true}).click();assert.equal(await page.getByLabel('Your takeaway',{exact:true}).inputValue(),'','AI replies never fill the human box');
  // A failed write retains only the validated reply and offers a save-only retry.
- await page.getByLabel('Write back').fill('Synthetic save retry check.');await page.getByRole('button',{name:'Review reply',exact:true}).click();await page.getByRole('button',{name:'Send reply',exact:true}).click();await waitPending();
+ await page.getByLabel('Write back').fill('Synthetic save retry check.');await prepareReply.click();await reviewedReply.click();await waitPending();
  const lockFile=path.join(root,'ink/fixture.ink.json.lock');for(let n=0;;n++){try{await writeFile(lockFile,'Synthetic lock',{flag:'wx'});break;}catch(e){if(e.code!=='EEXIST'||n>=100)throw e;await new Promise(r=>setTimeout(r,20));}}
  pending.shift()();await page.getByRole('button',{name:'Retry saving reply (no new call)',exact:true}).waitFor();await rm(lockFile);await page.getByRole('button',{name:'Retry saving reply (no new call)',exact:true}).click();if(await panel.locator('.extra-answers:not([open]) summary').count())await panel.locator('.extra-answers:not([open]) summary').click();await panel.getByText('Synthetic accepted answer 5.',{exact:true}).waitFor();assert.equal(calls.length,5);
  await page.reload();await page.waitForSelector('.cm-editor');await openIdx(0);

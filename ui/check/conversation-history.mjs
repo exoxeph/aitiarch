@@ -47,7 +47,12 @@ try {
   const turns = () => panel.locator('.chat-turn').count();
   const picker = () => text(panel.locator('.chat-pick-trigger .chat-pick-value'));
   const waitTurns = (n) => page.waitForFunction((k) => document.querySelectorAll('#chat-panel .chat-turn').length === k, n);
-  const ask = async (question) => { const c = panel.getByRole('textbox', { name: 'Message Aitiarch AI' }); await c.fill(question); await c.press('Enter'); const review = panel.getByRole('region', { name: 'What will be sent' }); await review.waitFor(); const before = await panel.locator('.chat-ai:not(.chat-streaming) .chat-add').count(); await review.getByRole('button', { name: await reviewSendName(review), exact: true }).click(); await page.waitForFunction((n) => document.querySelectorAll('#chat-panel .chat-ai:not(.chat-streaming) .chat-add').length > n, before); };
+  const ask = async (question) => {
+    const composer = panel.getByRole('textbox', { name: 'Message Aitiarch AI' });
+    const before = await panel.locator('.chat-turn[data-status="complete"]').count();
+    await composer.fill(question); await composer.press('Enter');
+    await page.waitForFunction((n) => document.querySelectorAll('#chat-panel .chat-turn[data-status="complete"]').length > n, before);
+  };
   const choose = async (name) => { await panel.locator('.chat-pick-trigger').click(); await panel.locator('.chat-pick-opt', { hasText: name }).click(); };
   const newConversation = async () => { await panel.locator('.chat-pick-trigger').click(); await panel.getByRole('button', { name: 'New', exact: true }).click(); };
   const openChat = async () => { await page.getByRole('button', { name: /^Chat/ }).click(); await panel.waitFor(); await page.waitForFunction(() => { const t = document.querySelector('.chat-composer textarea'); return t && !t.disabled; }); };
@@ -130,5 +135,3 @@ try {
   console.log('conversation-history: ok');
   await context.close();
 } finally { watcher.stop(); await app.close(); await browser.close(); }
-
-async function reviewSendName(review){return (await review.locator('.chat-review-lead').innerText()).includes('Demo mode: no model is called')?'Send (demo, no model)':'Send to Claude';}

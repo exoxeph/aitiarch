@@ -38,6 +38,7 @@ try {
   const base = 'http://127.0.0.1:' + await app.listen(0);
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   const context = await browser.newContext({ viewport: { width: Number(process.env.W || 1500), height: Number(process.env.H || 900) } }), page = await context.newPage();
+  await page.addInitScript(() => localStorage.setItem('aitiarch.review-before-send', '1'));
   page.setDefaultTimeout(15000);
   await page.goto(base + '/?debug'); await page.waitForFunction(() => window.__aitiarch?.['fixture.md']);
   const select = (a, b) => page.evaluate(([a, b]) => { const v = window.__aitiarch['fixture.md'].view; v.dispatch({ selection: { anchor: a, head: b }, scrollIntoView: true }); v.focus(); }, [a, b]);

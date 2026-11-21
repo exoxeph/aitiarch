@@ -235,7 +235,7 @@ try {
 
   // The ledger keeps what every turn used, also after the conversation is deleted. The same totals sit under the chat's own usage line, labelled Investigate and not added to it.
   const totals = await page.evaluate(async () => (await (await fetch('/api/usage', { credentials: 'same-origin' })).json()).investigate);
-  assert(totals && totals.turns >= 8, 'the server has the Investigate totals: ' + JSON.stringify(totals));
+  assert.deepEqual(totals, { turns: 7, input: 1370, cached: 9000, output: 310, costUsd: 0.0669, unreportedTurns: 2 }, 'the ledger counts the seven launched Investigate turns and their reported usage');
   const line = await panel.locator('[data-usage="investigate"]').innerText();
   assert(line.startsWith('Investigate: ' + totals.turns + ' turns · '), 'the Investigate line under the chat footer says ' + totals.turns + ' turns: ' + line);
   assert.equal(await panel.locator('[data-usage="investigate"]').count(), 1);

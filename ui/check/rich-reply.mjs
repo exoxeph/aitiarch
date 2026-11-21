@@ -106,7 +106,6 @@ try{
  const panel=page.locator('#chat-panel'),composer=panel.getByRole('textbox',{name:'Message Aitiarch AI'});
  await composer.fill('Explain the synthetic flow.');
  await composer.press('Enter');
- await panel.getByRole('region',{name:'What will be sent'}).getByRole('button',{name:/^Send/}).click();
  await verify(panel.locator('.chat-message.chat-ai').first(),'chat');
  assert.equal(calls,1);
  assert.deepEqual(await readFile(filename),original,'render and Copy leave BOM/CRLF document bytes untouched');

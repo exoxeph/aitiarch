@@ -17,6 +17,7 @@ const store=await Store.open(root),watcher=new NoteWatcher(store,60,10);await wa
 let calls=0;const app=createApp({store,watcher,distDir:path.resolve('dist'),provider:{name:'claude',checkAvailability:async()=>({available:true}),invoke:async r=>{calls++;return {id:r.id,provider:'claude',model:null,answer:'Synthetic accepted reply.',claims:[],usage:null};}}});let browser;const errors=[];
 try{
  const base='http://127.0.0.1:'+await app.listen(0);browser=await chromium.launch({channel:'msedge',headless:true});const page=await browser.newPage({viewport:{width:2000,height:1050}});page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
+ await page.addInitScript(() => localStorage.setItem('aitiarch.review-before-send', '1'));
  await page.goto(base+'/?debug');await page.waitForFunction(()=>document.querySelectorAll('.margin-card').length===3);await page.waitForTimeout(150);
  assert.equal(await page.locator('.cm-ink-block').count(),0,'wide editor must not contain inline answer widgets');assert.equal(await page.locator('.cm-thought-anchor').count()>0,true);
  const collision=await page.locator('.margin-card').evaluateAll(els=>els.map(e=>({side:e.dataset.side,...Object.fromEntries(['top','bottom','left','right'].map(k=>[k,e.getBoundingClientRect()[k]]))})).sort((a,b)=>a.top-b.top));
@@ -48,7 +49,7 @@ try{
  await page.keyboard.press('Control+k');await page.getByRole('dialog',{name:'Command palette'}).waitFor();await page.keyboard.press('Escape');await page.getByRole('dialog',{name:'Command palette'}).waitFor({state:'detached'});assert.equal(await chat.getByLabel('Write back').inputValue(),'Unsent synthetic draft');
  await chat.getByLabel('Write back').fill('');await page.locator('header').first().click({position:{x:400,y:15}});await chat.waitFor({state:'detached'});await button.click();await chat.waitFor();
 
- await chat.getByLabel('Write back').fill('What matters?');await chat.getByRole('button',{name:'Review reply',exact:true}).click();await chat.getByRole('button',{name:'Send reply',exact:true}).click();await chat.getByText('Synthetic accepted reply.',{exact:true}).waitFor();assert.equal(calls,1);
+ await chat.getByLabel('Write back').fill('What matters?');await chat.locator('.writeback').getByRole('button',{name:'Send reply',exact:true}).click();await chat.getByRole('region',{name:'Review thread request'}).getByRole('button',{name:'Send reply',exact:true}).click();await chat.getByText('Synthetic accepted reply.',{exact:true}).waitFor();assert.equal(calls,1);
  const chatTop=await chat.evaluate(e=>e.getBoundingClientRect().top);
  await page.evaluate(()=>window.__aitiarch['fixture.md'].view.dispatch({changes:{from:0,insert:'Temporary line.\n\n'}}));
  await page.waitForFunction(y=>Math.abs(document.querySelector('.thought-chat').getBoundingClientRect().top-y)>10,chatTop);

@@ -83,16 +83,16 @@ try{
  await selChip.click();assert.equal(await selChip.getAttribute('aria-pressed'),'false');await selChip.click();assert.equal(await selChip.getAttribute('aria-pressed'),'true');
  assert.match(await selChip.innerText(),/· 9\b/,'27 bytes of selected text is 9 tokens');
 
- // ---- the first-message review card: nothing is sent until Send
+ // ---- with review enabled, nothing is sent until Send
+ await page.evaluate(()=>localStorage.setItem('aitiarch.review-before-send','1'));
  script={kind:'normal',answer:'**Synthetic** reply. It has [a link](https://example.com) and enough words to see it stream in.',hold:holdOpen()};
  await ask('What does the fixture say?');
  const review=panel.getByRole('region',{name:'What will be sent'});await review.waitFor();
  assert.equal(calls.length,0,'the review card must appear before any provider call');
  const reviewText=await review.innerText();
- for(const needle of ['What does the fixture say?','A unique selected sentence.','This note','tokens in all','Don’t ask again this session'])assert.ok(reviewText.includes(needle),`review card should show “${needle}”`);
+ for(const needle of ['What does the fixture say?','A unique selected sentence.','This note','tokens in all','Nothing has been sent to Claude yet.'])assert.ok(reviewText.includes(needle),`review card should show “${needle}”`);
  assert.ok(await review.getByRole('button',{name:'Send to Claude',exact:true}).evaluate(b=>document.activeElement===b),'Send takes focus so Enter confirms');
  await page.screenshot({path:path.join(output,'chat-review.png')});
- await review.getByLabel(/ask again this session/i).check();
  await review.getByRole('button',{name:'Send to Claude',exact:true}).click();
 
  // ---- streamed tokens with a gentle caret
@@ -126,12 +126,13 @@ try{
  for(let i=0;i<40;i++){if((await readFile(path.join(root,'fixture.md'))).equals(bytes))break;await page.waitForTimeout(150);}
  assert.ok((await readFile(path.join(root,'fixture.md'))).equals(bytes),'the saved note is byte-identical after Undo (BOM and CRLF intact)');
 
- // ---- rich markdown with the editor's widgets; no review card now that "don't ask again" is on
+ // ---- rich Markdown with the editor's widgets and the default direct send
+ await page.evaluate(()=>localStorage.removeItem('aitiarch.review-before-send'));
  script={kind:'rich',answer:RICH};
  await ask('Show a table.');
  await panel.locator('.chat-ai table').waitFor();
  await panel.locator('.chat-streaming').waitFor({state:'detached'}); // the code widget only exists on the finished reply, not on the streaming preview
- assert.equal(await panel.getByRole('region',{name:'What will be sent'}).count(),0,'no review card after “don’t ask again”');
+ assert.equal(await panel.getByRole('region',{name:'What will be sent'}).count(),0,'no review card with the default send setting');
  assert.ok(await panel.locator('.reply-code').count()>=1,'fenced code uses the editor code widget');
  assert.ok(await panel.locator('.cm-callout').count()>=1,'callouts keep their style');
  await page.screenshot({path:path.join(output,'chat-rich.png')});
@@ -189,6 +190,7 @@ try{
  assert.ok((await readFile(path.join(root,'fixture.md'))).equals(bytes),'Markdown bytes untouched');
  console.log(JSON.stringify({pass:true,providerCalls:calls.length,output}));
 }finally{
+ release();
  await browser?.close().catch(()=>{});watcher.stop();await app.close();
  const target=path.resolve(root);if(target.startsWith(path.resolve(os.tmpdir()))&&path.basename(target).startsWith('aitiarch-chat-ui-')){console.log('CLEANUP TARGET:',target);await rm(target,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
 }

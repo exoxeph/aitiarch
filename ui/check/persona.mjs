@@ -58,11 +58,6 @@ try {
     await page.waitForFunction(async (p) => (await (await fetch('/api/nodes')).json()).nodes.chat.persona === p, persona);
     const before = Date.now();
     await composer.fill(`Summarise this note, message ${++sent}.`); await composer.press('Enter');
-    if (sent === 1) { // the first message shows the review card; after "don't ask again" later messages send straight away
-      const review = panel.getByRole('region', { name: 'What will be sent' }); await review.waitFor();
-      await review.getByLabel(/ask again this session/i).check();
-      await review.getByRole('button', { name: 'Send to Claude', exact: true }).click();
-    }
     await panel.locator('.chat-ai:not(.chat-streaming) .chat-add').nth(sent - 1).waitFor();
     const got = await recorded(before);
     assert.deepEqual(personasIn(got.instruction), [persona], `chat with ${LABEL[persona]}: only that persona's text is in the request (found ${personasIn(got.instruction)})`);
@@ -110,6 +105,7 @@ try {
     assert.deepEqual(personasIn(got.instruction), [persona], `${button} with ${LABEL[persona]}: only that persona's text is in the request (found ${personasIn(got.instruction)})`);
     await page.waitForTimeout(500);
   };
+  await page.evaluate(() => localStorage.setItem('aitiarch.review-before-send', '1'));
   await invoke('Think on this', 'grill');
   await invoke('Ask...', 'explain');
   await page.screenshot({ path: path.join(out, 'persona-selection.png') });

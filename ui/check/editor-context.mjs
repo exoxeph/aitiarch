@@ -59,6 +59,7 @@ try {
   const ask = async (question) => { const c = panel.getByRole('textbox', { name: 'Message Aitiarch AI' }); await c.fill(question); await c.press('Enter'); const review = panel.getByRole('region', { name: 'What will be sent' }); await review.waitFor(); return review; };
   const sendReview = async (review) => { const done = panel.locator('.chat-ai:not(.chat-streaming) .chat-add').last(); const before = await panel.locator('.chat-ai:not(.chat-streaming) .chat-add').count(); await review.getByRole('button', { name: await reviewSendName(review), exact: true }).click(); await page.waitForFunction((n) => document.querySelectorAll('#chat-panel .chat-ai:not(.chat-streaming) .chat-add').length > n, before); return done; };
 
+  await context.addInitScript(() => localStorage.setItem('aitiarch.review-before-send', '1'));
   await page.goto(url); await page.waitForSelector('.cm-editor');
   await openNote('plan.md');
   await page.getByRole('button', { name: /^Chat/ }).click(); await panel.waitFor();

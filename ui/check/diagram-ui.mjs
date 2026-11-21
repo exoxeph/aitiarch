@@ -38,6 +38,7 @@ try {
   const base = 'http://127.0.0.1:' + await app.listen(0);
   browser = await chromium.launch({ channel: 'msedge', headless: true });
   const page = await browser.newPage({ viewport: { width: 1900, height: 1000 } });
+  await page.addInitScript(() => localStorage.setItem('aitiarch.review-before-send', '1'));
   page.setDefaultTimeout(15000);
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(base + '/?debug'); await page.waitForFunction(() => window.__aitiarch?.['fixture.md']);
