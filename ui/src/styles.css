@@ -1876,3 +1876,8 @@ p.chat-wait { margin: 4px 0 0; }
   .notebook-tour-card { inset-inline: 12px; bottom: 12px; padding: 16px; }
   .notebook-tour-card[data-placement="top"] { top: 12px; bottom: auto; }
 }
+
+/* Brand: the logo in the top bar. Colours come from the theme tokens (Ember and Moss). Full lockup on wide screens, the mark alone on narrow ones. */
+.brand-lockup, .brand-mark { flex: none; align-self: center; height: 40px; width: auto; margin: 0 var(--space-3) 0 var(--space-1); }
+.brand-mark { display: none; }
+@media (max-width: 980px) { .brand-lockup { display: none; } .brand-mark { display: block; height: 36px; margin-right: var(--space-2); } }

@@ -1,6 +1,7 @@
 import {notebookWords} from './editor/smart-dictionary.ts';
 import type {BringPreview,RepairStatus} from '../server/insertion-store.ts';
 import type {DiagramLayout} from '../shared/diagram-svg.ts';
+import {Lockup, Mark} from './brand/Logo.tsx';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 // The Constellation and d3-force load only when the view is first opened: none of it is in the first page load.
 const Constellation = lazy(() => import("./constellation/Constellation.tsx"));
@@ -600,6 +601,8 @@ export default function App() {
     <NotebookScope.Provider value={boot.rootPath}><div className="app">
       <header className="topbar">
         <button ref={burgerRef} className="ghost tree-toggle" aria-label="Notes menu" aria-controls="note-tree" aria-expanded={menu.open} title="Notes menu" onClick={e=>menu.toggle(e.detail===0)}>☰</button>
+        <Lockup className="brand-lockup" title="Aitiarch" />
+        <Mark className="brand-mark" title="Aitiarch" />
         <Tabs tabs={tabs} active={active} status={status} onSelect={setActive} onClose={(p) => void closeTab(p)} />
         <span className="spacer" />
         <select className="theme-toggle" aria-label="Theme" value={theme} onChange={e=>chooseTheme(e.target.value as typeof theme)}><option value="ember">Ember</option><option value="moss">Moss</option></select>
