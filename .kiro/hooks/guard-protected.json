@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Guard: protected files and bulk git discards",
+      "trigger": "PreToolUse",
+      "description": "Blocks edits to the protected untracked files, staging of never-publish files, git stash -u and git restore of \".\"",
+      "action": {
+        "type": "command",
+        "command": "node .kiro/scripts/guard-more.cjs protected",
+        "timeout": 15
+      }
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Guard: real settings, ~/.codex and credentials",
+      "trigger": "PreToolUse",
+      "description": "Blocks the real pipeline-config.json, projects.json, ~/.codex and credential files; asks before writes under ~/.kiro",
+      "action": {
+        "type": "command",
+        "command": "node .kiro/scripts/guard-more.cjs realconfig",
+        "timeout": 15
+      }
+    }
+  ]
+}

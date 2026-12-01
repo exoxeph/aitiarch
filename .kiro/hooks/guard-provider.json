@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Guard: ask before a live provider call",
+      "trigger": "PreToolUse",
+      "description": "Asks before claude, codex, kiro-cli, gemini or a provider API call runs from the shell (AGENTS.md rule 1)",
+      "matcher": "shell|execute_pwsh|control_pwsh_process|bash",
+      "action": {
+        "type": "command",
+        "command": "node .kiro/scripts/guard-more.cjs provider",
+        "timeout": 15
+      }
+    }
+  ]
+}

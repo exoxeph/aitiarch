@@ -247,6 +247,7 @@ The image warning is **“images are sent as-is; secret exclusion cannot inspect
 - **Shared notebooks** require Git verification that `.aitiarch/local/` is ignored and that no private files there are tracked. Without Git, protection is filesystem-private.
 - **UI-state and chat locks** lack an owner record. The app leaves unowned leftovers in place.
 - **Claude image delivery** is enabled only for the probed model `claude-opus-4-8[1m]` on Claude Code `2.1.205`.
+- **Ink-save warning after rapid insert and Undo.** Inserting AI text and pressing Undo several times quickly can leave a stale "Ink mapping could not be saved" warning on screen. The bytes on disk are restored. An expected-failure test (`ui/test/session-inflight-status.test.ts`) marks it.
 
 ## &nbsp;How this differs from Obsidian AI plugins
 

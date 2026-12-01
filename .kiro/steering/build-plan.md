@@ -26,7 +26,7 @@ Resume from the HANDOFF note the user pastes; if none, ask for the phase number.
 
 - Read only files you need. No repo-wide exploration.
 - Run targeted tests while working. Run the full suites once at the end of the phase: `tsc`, the unit suite, and browser checks `threads, invoked, thoughts, ink-layout, rich-text --full, ai-human, editor-gates, diagram-ui`, plus any check the phase adds.
-- Max 4 screenshots per phase, saved outside the repo in `C:\Users\UseR\Documents\aitiarch-trial\design-d3\screenshots\<phase>\`.
+- Max 4 screenshots per phase, saved outside the repo in `<your Documents folder>\aitiarch-trial\design-d3\screenshots\<phase>\`.
 - No new docs unless the phase says so. Design reasoning goes in commit messages (max 5 lines).
 
 ## Branch and git
