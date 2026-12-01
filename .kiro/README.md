@@ -14,7 +14,7 @@
 | Script | `scripts/guard.cjs` | the four original guards |
 | Script | `scripts/guard-more.cjs` | the four new guards (`protected`, `provider`, `commit`, `realconfig`) |
 | Script | `scripts/lib/shell.cjs`, `lib/policy.cjs` | shell parsing and the rule data (protected list, never-stage list, provider names) |
-| Script | `scripts/guard-selftest.cjs` | 51 sample events; run it after any guard change |
+| Script | `scripts/guard-selftest.cjs` | 60 sample events; run it after any guard change |
 | Script | `scripts/preflight.cjs` | read-only repo state report (`--brief` for the hook) |
 | Script | `scripts/stress-check.cjs` | runs a browser check N times in a row and counts passes |
 | Steering | `steering/build-plan.md` | always: phase rules |
