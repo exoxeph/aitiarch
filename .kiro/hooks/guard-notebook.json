@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Guard: notebook.md off limits",
+      "trigger": "PreToolUse",
+      "description": "Blocks any read or write of notebook.md (copies under the OS temp folder are allowed for file tools)",
+      "action": {
+        "type": "command",
+        "command": "node .kiro/scripts/guard.cjs notebook",
+        "timeout": 15
+      }
+    }
+  ]
+}

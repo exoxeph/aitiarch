@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Guard: recursive deletes outside repo",
+      "trigger": "PreToolUse",
+      "description": "Blocks recursive deletes outside the repo, of node_modules, or of unverifiable targets",
+      "matcher": "shell|execute_pwsh|control_pwsh_process|bash",
+      "action": {
+        "type": "command",
+        "command": "node .kiro/scripts/guard.cjs delete",
+        "timeout": 15
+      }
+    }
+  ]
+}

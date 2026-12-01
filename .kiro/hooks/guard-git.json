@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Guard: dangerous git commands",
+      "trigger": "PreToolUse",
+      "description": "Blocks git add -A / . / folder, push, reset --hard, clean, worktree remove, config core.bare",
+      "matcher": "shell|execute_pwsh|control_pwsh_process|bash",
+      "action": {
+        "type": "command",
+        "command": "node .kiro/scripts/guard.cjs git",
+        "timeout": 15
+      }
+    }
+  ]
+}
