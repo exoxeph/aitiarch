@@ -1,10 +1,10 @@
 // PreToolUse guards added on top of guard.cjs, from the rules the owner set during the Kiro session.
 // Usage: node .kiro/scripts/guard-more.cjs <protected|provider|commit|realconfig>
-//   protected   no edits (incl. copy/download over them) to the protected untracked files; no staging of anything that must stay unpublished; no `git stash -u`; no bulk restore; asks on obfuscated or nested commands
-//   provider    asks before any real model-provider call (claude, codex, kiro-cli, gemini, or curl to a provider API)
-//   commit      blocks an attribution trailer and staged protected files; asks when the branch is not ui-remodel
-//   realconfig  blocks the real pipeline-config.json / projects.json, ~/.codex and credential files; asks for writes under ~/.kiro
-// Reads the hook event JSON on stdin. Exit 2 blocks (reason on stderr). "ask" prints a permissionDecision JSON and exits 0.
+//   protected   no edits (incl. copy/download over them) to the protected untracked files; no staging of anything that must stay unpublished; no `git stash -u`; no bulk restore; blocks obfuscated or nested commands
+//   provider    blocks any real model-provider call (claude, codex, kiro-cli, gemini, or curl to a provider API)
+//   commit      blocks an attribution trailer, staged protected files, and a commit off ui-remodel
+//   realconfig  blocks the real pipeline-config.json / projects.json, ~/.codex and credential files; blocks writes under ~/.kiro
+// Reads the hook event JSON on stdin. Exit 2 blocks (reason on stderr). Kiro hooks cannot ask, so every refusal is a block.
 // Any internal error exits 1 (non-blocking), so a bug here never wedges the session.
 'use strict';
 const os = require('os');
@@ -20,11 +20,11 @@ function block(reason) {
   process.stderr.write('BLOCKED by .kiro guard (' + mode + '): ' + reason + '\n');
   process.exit(2);
 }
-const ASKED = Symbol('asked');
-function ask(reason) {
-  // Flush before exiting (a pipe can lose the text otherwise), and unwind so no later check runs.
-  process.stdout.write(JSON.stringify({ hookSpecificOutput: { permissionDecision: 'ask', permissionDecisionReason: reason } }) + '\n', () => process.exit(0));
-  throw ASKED;
+// Kiro hooks have no ask, so anything that would need the owner's go-ahead is blocked instead.
+// The owner can run the command in a terminal if it is intended.
+const RUN_SELF = ' If intended, run it yourself in a terminal.';
+function needsOwner(reason) {
+  block(reason.replace(/[\s.?!]+$/, '') + '.' + RUN_SELF);
 }
 
 // Debug switch: with AITIARCH_GUARD_LOG set, append the event's shape (keys and values, strings cut to 80 chars)
@@ -62,7 +62,6 @@ process.stdin.on('end', () => {
     if (mode === 'realconfig') return checkRealConfig(tool, input, cmd, cwd);
     throw new Error('unknown mode ' + mode);
   } catch (e) {
-    if (e === ASKED) return;
     process.stderr.write('guard-more error (not blocking): ' + e.message + '\n');
     process.exit(1);
   }
@@ -124,7 +123,7 @@ function checkProtected(tool, input, cmd, cwd) {
     }
   }
   // After the blocking checks, so a block wins. Text matching cannot see inside these.
-  if (P.OBFUSCATED.test(cmd)) ask('obfuscated or nested command');
+  if (P.OBFUSCATED.test(cmd)) needsOwner('Obfuscated or nested command (dollar-paren, backtick, iex, Invoke-Expression, Start-Process, -EncodedCommand), which the guards cannot inspect');
 }
 
 // Destination of a copy command: -Destination / -t value, else robocopy / xcopy's second path, else the last path.
@@ -164,7 +163,7 @@ function checkProvider(cmd, cwd) {
   for (const seg of sh.allSegments(cmd)) {
     let { exe, args } = sh.exeOf(seg);
     if (WEB_EXES.has(exe) && P.PROVIDER_HOSTS.test(seg)) {
-      ask('This calls a model provider API directly. A real provider call needs the owner\'s approval for that call (AGENTS.md rule 1).');
+      needsOwner('This calls a model provider API directly. A real provider call needs the owner\'s approval for that call (AGENTS.md rule 1).');
     }
     if (WRAPPERS.has(exe)) {
       const hit = nonFlags(args).slice(0, 2).find((x) => P.PROVIDER_EXES.has(baseName(x)));
@@ -177,7 +176,7 @@ function checkProvider(cmd, cwd) {
     const safe = args.length > 0 && args.every((a) => P.PROVIDER_SAFE_FLAG.test(a));
     const free = exe === 'codex' && args[0] === 'debug' && args[1] === 'prompt-input'; // lists the tools the model would see; no model call
     if (!safe && !free) {
-      ask('"' + exe + '" may make a live provider call. Tests and checks must use the fake providers; a real call needs the owner\'s approval for that call (AGENTS.md rule 1).');
+      needsOwner('"' + exe + '" may make a live provider call. Tests and checks must use the fake providers; a real call needs the owner\'s approval for that call (AGENTS.md rule 1).');
     }
   }
 }
@@ -237,11 +236,11 @@ function checkCommit(cmd, cwd) {
   const bad = staged.filter((n) => P.isNeverStage(P.relInRepo(n)));
   if (bad.length) block('staged files that must never be committed: ' + bad.slice(0, 5).join(', ') + (bad.length > 5 ? ' ...' : '') + '. Unstage them with git restore --staged <path>.');
   const branch = git('branch', '--show-current').trim();
-  if (branch && branch !== P.BRANCH) ask('You are on "' + branch + '", not "' + P.BRANCH + '". Commit here?');
+  if (branch && branch !== P.BRANCH) needsOwner('You are on "' + branch + '", not "' + P.BRANCH + '", so this commit is blocked');
 }
 
 // ---- real settings, other tools' folders, credentials ------------------------
-// A read-only command (type, cat, Get-Content ...) asks when an argument is a PATH to pipeline-config.json or
+// A read-only command (type, cat, Get-Content ...) is blocked when an argument is a PATH to pipeline-config.json or
 // projects.json outside the repo and the temp folder. A name used as a search pattern is not a path.
 const PATTERN_FIRST = new Set(['select-string', 'sls', 'grep', 'rg', 'findstr']);
 const PATTERN_FLAG = /^-(pattern|e|regexp|simplematch)$/i;
@@ -268,7 +267,7 @@ function readSettingsAsk(seg, exe, cwd, tmpRef) {
       const bare = !/[\\/]/.test(tok);
       if ((P.insideRepo(abs) || P.insideTmp(abs)) && (!bare || fs.existsSync(abs))) continue;
     }
-    ask('This reads ' + tok + '. If it is the real pipeline-config.json or projects.json it is the owner\'s; use a temp copy and AITIARCH_CONFIG_DIR.');
+    needsOwner('This reads ' + tok + '. If it is the real pipeline-config.json or projects.json it is the owner\'s; use a temp copy and AITIARCH_CONFIG_DIR.');
   }
 }
 
@@ -280,7 +279,7 @@ function checkRealConfig(tool, input, cmd, cwd) {
     for (const p of P.collectPaths(input, '', [])) {
       const abs = path.resolve(cwd, P.expandHome(p));
       if (P.inside(abs, codexDir)) block('~/.codex is off limits (it holds the owner\'s Codex login and settings): ' + p);
-      if (P.inside(abs, kiroDir)) { if (write) ask('This writes under ~/.kiro (global Kiro settings). Intended?'); continue; }
+      if (P.inside(abs, kiroDir)) { if (write) needsOwner('This writes under ~/.kiro (global Kiro settings), which the agent does not change'); continue; }
       if (P.insideRepo(abs) || P.insideTmp(abs)) continue;
       const base = path.basename(abs);
       if (P.SETTINGS_NAME.test(base)) block('the real ' + base + ' is the owner\'s. Use a copy in a temp folder and AITIARCH_CONFIG_DIR: ' + p);
@@ -300,10 +299,10 @@ function checkRealConfig(tool, input, cmd, cwd) {
       block('~/.codex is off limits (it holds the owner\'s Codex login and settings).');
     }
     if (!readOnly && (low.includes(kiroDir.toLowerCase()) || new RegExp(homeRef + '\\\\\\.kiro').test(low))) {
-      ask('This command touches ~/.kiro (global Kiro settings). Intended?');
+      needsOwner('This command touches ~/.kiro (global Kiro settings), which the agent does not change');
     }
     if (!readOnly && /(pipeline-config|projects)\.json/i.test(seg) && !tmpRef.test(seg)) {
-      ask('This mentions the pipeline-config.json or projects.json. If it is the real one it must not be touched; use a temp copy and AITIARCH_CONFIG_DIR.');
+      needsOwner('This mentions the pipeline-config.json or projects.json. If it is the real one it must not be touched; use a temp copy and AITIARCH_CONFIG_DIR.');
     }
     if (readOnly) readSettingsAsk(seg, exe, cwd, tmpRef);
     for (const t of sh.tokens(seg)) {
@@ -312,7 +311,7 @@ function checkRealConfig(tool, input, cmd, cwd) {
       if (!P.CREDENTIAL_NAME.test(base)) continue;
       const abs = path.resolve(cwd, t);
       if (P.insideRepo(abs) || P.insideTmp(abs)) continue;
-      ask('This names a credential file outside the repo: ' + t + '. These are never read or written by the agent.');
+      needsOwner('This names a credential file outside the repo: ' + t + '. These are never read or written by the agent.');
     }
   }
 }

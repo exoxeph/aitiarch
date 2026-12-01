@@ -1,5 +1,5 @@
 // Self-test for the Kiro guards. Usage: node .kiro/scripts/guard-selftest.cjs
-// Feeds sample hook events to guard.cjs and guard-more.cjs and checks the outcome: "allow" (exit 0, no output), "block" (exit 2) or "ask" (exit 0 with a permissionDecision).
+// Feeds sample hook events to guard.cjs and guard-more.cjs and checks the outcome: "allow" (exit 0, no output), "block" (exit 2) Kiro hooks have no "ask", so no case may emit one (see the last checks).
 // Only builds JSON and runs the guards. It never runs the commands in the samples. Its one side effect is two small message files in a scratch folder under the temp folder, removed at the end.
 'use strict';
 const path = require('path');
@@ -45,11 +45,11 @@ const cases = [
   ['more', 'protected', sh('Get-Content CLEANUP-AUDIT.md'), 'allow'],
   ['more', 'protected', sh('git status --short'), 'allow'],
   // provider
-  ['more', 'provider', sh('claude -p "hi"'), 'ask'],
-  ['more', 'provider', sh('codex exec "hi"'), 'ask'],
-  ['more', 'provider', sh('kiro-cli chat --no-interactive "hi"'), 'ask'],
-  ['more', 'provider', sh('npx claude -p hi'), 'ask'],
-  ['more', 'provider', sh('curl https://api.openai.com/v1/responses'), 'ask'],
+  ['more', 'provider', sh('claude -p "hi"'), 'block'],
+  ['more', 'provider', sh('codex exec "hi"'), 'block'],
+  ['more', 'provider', sh('kiro-cli chat --no-interactive "hi"'), 'block'],
+  ['more', 'provider', sh('npx claude -p hi'), 'block'],
+  ['more', 'provider', sh('curl https://api.openai.com/v1/responses'), 'block'],
   ['more', 'provider', sh('claude --version'), 'allow'],
   ['more', 'provider', sh('codex debug prompt-input'), 'allow'],
   ['more', 'provider', sh('node check/invoked.mjs'), 'allow'],
@@ -66,21 +66,21 @@ const cases = [
   ['more', 'realconfig', file('read_file', path.join(os.homedir(), '.aws', 'credentials')), 'block'],
   ['more', 'realconfig', file('read_file', path.join(tmp, 'pipeline-config.json')), 'allow'],
   ['more', 'realconfig', file('read_file', 'ui/server/pipeline-config-store.ts'), 'allow'],
-  ['more', 'realconfig', file('fs_write', path.join(os.homedir(), '.kiro', 'steering', 'x.md')), 'ask'],
+  ['more', 'realconfig', file('fs_write', path.join(os.homedir(), '.kiro', 'steering', 'x.md')), 'block'],
   ['more', 'realconfig', file('read_file', path.join(os.homedir(), '.kiro', 'steering', 'x.md')), 'allow'],
   ['more', 'realconfig', sh('Get-Content ~\\.codex\\config.toml'), 'block'],
-  ['more', 'realconfig', sh('Set-Content "$env:USERPROFILE\\.kiro\\settings\\mcp.json" x'), 'ask'],
-  ['more', 'realconfig', sh('Set-Content pipeline-config.json x'), 'ask'],
+  ['more', 'realconfig', sh('Set-Content "$env:USERPROFILE\\.kiro\\settings\\mcp.json" x'), 'block'],
+  ['more', 'realconfig', sh('Set-Content pipeline-config.json x'), 'block'],
   ['more', 'realconfig', sh('Select-String -Path ui\\server\\http.ts -Pattern projects.json'), 'allow'],
   ['more', 'realconfig', sh('node check/invoked.mjs'), 'allow'],
   // the settings file named in a later segment, not the first
-  ['more', 'realconfig', sh('echo hi; type projects.json'), 'ask'],
-  ['more', 'realconfig', sh('echo hi && node x.js pipeline-config.json'), 'ask'],
-  ['more', 'realconfig', sh('echo hi | Set-Content projects.json'), 'ask'],
+  ['more', 'realconfig', sh('echo hi; type projects.json'), 'block'],
+  ['more', 'realconfig', sh('echo hi && node x.js pipeline-config.json'), 'block'],
+  ['more', 'realconfig', sh('echo hi | Set-Content projects.json'), 'block'],
   // read-only commands on a settings file path
-  ['more', 'realconfig', sh('type projects.json'), 'ask'],
-  ['more', 'realconfig', sh('cat C:\\x\\pipeline-config.json'), 'ask'],
-  ['more', 'realconfig', sh('gc "%APPDATA%\\aitiarch\\projects.json"'), 'ask'],
+  ['more', 'realconfig', sh('type projects.json'), 'block'],
+  ['more', 'realconfig', sh('cat C:\\x\\pipeline-config.json'), 'block'],
+  ['more', 'realconfig', sh('gc "%APPDATA%\\aitiarch\\projects.json"'), 'block'],
   ['more', 'realconfig', sh('Select-String -Pattern projects.json -Path ui\\server\\http.ts'), 'allow'],
   ['more', 'realconfig', sh('grep projects.json ui/server/http.ts'), 'allow'],
   ['more', 'realconfig', sh('Get-Content "' + path.join(tmp, 'projects.json') + '"'), 'allow'],
@@ -120,36 +120,48 @@ const cases = [
   ['more', 'protected', sh('cp ui/shared/chat.ts "' + path.join(tmp, 'chat.ts') + '"'), 'allow'],
   ['more', 'protected', sh('curl -o "' + path.join(tmp, 'a.json') + '" https://example.com/a.json'), 'allow'],
   // home-folder shorthands are expanded before the credential and ~/.codex checks
-  ['more', 'realconfig', sh('cat ~/.aws/credentials'), 'ask'],
-  ['more', 'realconfig', sh('Get-Content $env:USERPROFILE/.aws/credentials'), 'ask'],
+  ['more', 'realconfig', sh('cat ~/.aws/credentials'), 'block'],
+  ['more', 'realconfig', sh('Get-Content $env:USERPROFILE/.aws/credentials'), 'block'],
   ['more', 'realconfig', sh('type %USERPROFILE%\\.codex\\auth.json'), 'block'],
   ['more', 'realconfig', sh('Get-Content $HOME/.codex/config.toml'), 'block'],
   ['more', 'realconfig', sh('cat ~/.codex/auth.json'), 'block'],
   ['more', 'realconfig', file('read_file', '~/.codex/auth.json'), 'block'],
   ['more', 'realconfig', file('read_file', '$env:USERPROFILE\\.aws\\credentials'), 'block'],
-  // obfuscated or nested commands ask (protected hook runs on every shell command)
-  ['more', 'protected', sh('echo $(Get-Date)'), 'ask'],
-  ['more', 'protected', sh('echo `whoami`'), 'ask'],
-  ['more', 'protected', sh('iex "Get-Date"'), 'ask'],
-  ['more', 'protected', sh('Invoke-Expression $x'), 'ask'],
-  ['more', 'protected', sh('Start-Process notepad'), 'ask'],
-  ['more', 'protected', sh('powershell -EncodedCommand AAAA'), 'ask'],
-  ['more', 'protected', sh('pwsh -enc AAAA'), 'ask'],
+  // obfuscated or nested commands block (protected hook runs on every shell command)
+  ['more', 'protected', sh('echo $(Get-Date)'), 'block'],
+  ['more', 'protected', sh('echo `whoami`'), 'block'],
+  ['more', 'protected', sh('iex "Get-Date"'), 'block'],
+  ['more', 'protected', sh('Invoke-Expression $x'), 'block'],
+  ['more', 'protected', sh('Start-Process notepad'), 'block'],
+  ['more', 'protected', sh('powershell -EncodedCommand AAAA'), 'block'],
+  ['more', 'protected', sh('pwsh -enc AAAA'), 'block'],
   ['more', 'protected', sh('Get-Content -Encoding utf8 README.md'), 'allow'],
   ['more', 'protected', sh('npm test'), 'allow'],
+  ['more', 'provider', sh('codex --version'), 'allow'],
+  ['more', 'provider', sh('codex --help'), 'allow'],
+  ['more', 'provider', sh('claude --help'), 'allow'],
+  ['more', 'commit', sh('git commit -m "fix: plain message"'), 'allow'],
 ];
 
 let failed = 0;
 for (const [which, mode, ev, want] of cases) {
   const script = which === 'guard' ? 'guard.cjs' : 'guard-more.cjs';
   const r = spawnSync(process.execPath, [path.join(__dirname, script), mode], { input: JSON.stringify(ev), encoding: 'utf8', cwd: REPO });
-  const asked = r.status === 0 && /"permissionDecision"\s*:\s*"ask"/.test(r.stdout || '');
-  const got = r.status === 2 ? 'block' : asked ? 'ask' : r.status === 0 ? 'allow' : 'error(' + r.status + ')';
+  const asked = /permissionDecision/.test(r.stdout || '');
+  const got = asked ? 'ask' : r.status === 2 ? 'block' : r.status === 0 ? 'allow' : 'error(' + r.status + ')';
   const ok = got === want;
   if (!ok) failed++;
   const label = ev.tool_input.command !== undefined ? ev.tool_input.command.split('\n')[0] : ev.tool_name + ' ' + ev.tool_input.path;
   console.log((ok ? 'ok   ' : 'FAIL ') + mode.padEnd(10) + ' want ' + want.padEnd(5) + ' got ' + got.padEnd(5) + ' ' + label.slice(0, 80) + (ok ? '' : '  ' + (r.stderr || '').trim().slice(0, 160)));
 }
-console.log(failed ? failed + ' of ' + cases.length + ' failed' : 'all ' + cases.length + ' passed');
+// No code path may emit an "ask": every case above must be allow or block, and no guard source may mention permissionDecision.
+const scriptsDir = __dirname;
+const guardSources = [path.join(scriptsDir, 'guard.cjs'), path.join(scriptsDir, 'guard-more.cjs')]
+  .concat(fs.readdirSync(path.join(scriptsDir, 'lib')).filter((n) => n.endsWith('.cjs')).map((n) => path.join(scriptsDir, 'lib', n)));
+const askSources = guardSources.filter((p) => /permissionDecision|['"]ask['"]/.test(fs.readFileSync(p, 'utf8')));
+const noAskOk = askSources.length === 0 && !cases.some((c) => c[3] === 'ask');
+if (!noAskOk) failed++;
+console.log((noAskOk ? 'ok   ' : 'FAIL ') + 'no-ask     no guard source or expectation emits "ask"' + (askSources.length ? ' in ' + askSources.map((p) => path.basename(p)).join(', ') : ''));
+console.log(failed ? failed + ' failed' : 'all ' + cases.length + ' cases and the no-ask check passed');
 fs.rmSync(msgDir, { recursive: true, force: true }); // the scratch folder made above, nothing else
 process.exit(failed ? 1 : 0);
