@@ -61,7 +61,23 @@ const SETTINGS_NAME = /^(pipeline-config|projects)\.json$/i;
 const WRITE_TOOLS = /^(fs_write|fs_append|str_replace|delete_file|semantic_rename|smart_relocate|write|edit|create|apply_patch|strreplace)/i;
 const READ_ONLY_EXES = new Set(['get-content', 'gc', 'cat', 'type', 'get-childitem', 'gci', 'ls', 'dir', 'test-path', 'select-string', 'get-item', 'gi', 'get-itemproperty', 'rg', 'grep', 'findstr', 'where', 'get-command', 'echo', 'write-output', 'write-host']);
 const READ_ONLY_GIT = new Set(['grep', 'log', 'diff', 'show', 'status', 'ls-files', 'blame', 'check-ignore', 'rev-parse', 'branch', 'remote', 'cat-file', 'shortlog', 'describe', 'reflog']);
-const WRITE_EXES = new Set(['remove-item', 'ri', 'rm', 'del', 'erase', 'rd', 'rmdir', 'rimraf', 'move-item', 'mi', 'mv', 'move', 'rename-item', 'rni', 'ren', 'set-content', 'sc', 'add-content', 'ac', 'out-file', 'clear-content', 'new-item', 'ni', 'tee-object', 'tee']);
+// Copy commands only write their destination; reading a protected file as a copy source is allowed.
+const COPY_EXES = new Set(['copy-item', 'cpi', 'cp', 'copy', 'xcopy', 'robocopy']);
+// Downloaders write the file named by -OutFile / -o / --output / -O.
+const DOWNLOAD_EXES = new Set(['curl', 'wget', 'invoke-webrequest', 'iwr', 'invoke-restmethod', 'irm']);
+const WRITE_EXES = new Set(['remove-item', 'ri', 'rm', 'del', 'erase', 'rd', 'rmdir', 'rimraf', 'move-item', 'mi', 'mv', 'move', 'rename-item', 'rni', 'ren', 'set-content', 'sc', 'add-content', 'ac', 'out-file', 'clear-content', 'new-item', 'ni', 'tee-object', 'tee', ...COPY_EXES, ...DOWNLOAD_EXES]);
+
+// Expand ~, $HOME, $env:USERPROFILE and %USERPROFILE% to the home folder so path checks see the real path.
+// Text only: a path built from other variables or string pieces is still not seen.
+function expandHome(s) {
+  const home = os.homedir();
+  return String(s)
+    .replace(/\$\{env:userprofile\}|\$env:userprofile|%userprofile%|\$\{home\}|\$home(?![A-Za-z0-9_])/gi, () => home)
+    .replace(/(^|[\s"'=(])~(?=[\\/\s"']|$)/g, (m, pre) => pre + home);
+}
+
+// Command text that hides what runs: command substitution, backticks, iex / Invoke-Expression, Start-Process, -EncodedCommand / -enc.
+const OBFUSCATED = /\$\(|`|\b(iex|invoke-expression|start-process)\b|(^|\s)-enc(odedcommand)?(?=[\s:]|$)/i;
 
 function collectPaths(v, key, out) {
   if (typeof v === 'string') { if (/path|file|pattern|folder|dir/i.test(key || '')) out.push(v); }
@@ -72,6 +88,6 @@ function collectPaths(v, key, out) {
 
 module.exports = {
   REPO, BRANCH, relInRepo, inside, insideTmp, insideRepo, norm,
-  isEditProtected, isNeverStage, PROVIDER_EXES, PROVIDER_SAFE_FLAG, PROVIDER_HOSTS, ATTRIBUTION,
+  isEditProtected, isNeverStage, expandHome, OBFUSCATED, COPY_EXES, DOWNLOAD_EXES, PROVIDER_EXES, PROVIDER_SAFE_FLAG, PROVIDER_HOSTS, ATTRIBUTION,
   CREDENTIAL_NAME, SETTINGS_NAME, WRITE_TOOLS, READ_ONLY_EXES, READ_ONLY_GIT, WRITE_EXES, collectPaths,
 };

@@ -1,6 +1,6 @@
 // PreToolUse guards added on top of guard.cjs, from the rules the owner set during the Kiro session.
 // Usage: node .kiro/scripts/guard-more.cjs <protected|provider|commit|realconfig>
-//   protected   no edits to the protected untracked files; no staging of anything that must stay unpublished; no `git stash -u`; no bulk restore
+//   protected   no edits (incl. copy/download over them) to the protected untracked files; no staging of anything that must stay unpublished; no `git stash -u`; no bulk restore; asks on obfuscated or nested commands
 //   provider    asks before any real model-provider call (claude, codex, kiro-cli, gemini, or curl to a provider API)
 //   commit      blocks an attribution trailer and staged protected files; asks when the branch is not ui-remodel
 //   realconfig  blocks the real pipeline-config.json / projects.json, ~/.codex and credential files; asks for writes under ~/.kiro
@@ -104,17 +104,56 @@ function checkProtected(tool, input, cmd, cwd) {
       continue;
     }
     const { exe, args } = sh.exeOf(seg);
-    if (P.WRITE_EXES.has(exe)) {
+    if (P.COPY_EXES.has(exe)) {
+      const dest = copyDest(exe, args);
+      if (dest && P.isEditProtected(P.relInRepo(dest, cwd))) block('copy over a protected file: ' + dest);
+    } else if (P.WRITE_EXES.has(exe)) {
       for (const a of nonFlags(args)) {
         for (const one of a.split(',')) {
           if (P.isEditProtected(P.relInRepo(one.trim(), cwd))) block('protected file, do not edit, move or delete it (AGENTS.md rule 6): ' + one);
         }
       }
     }
+    if (P.DOWNLOAD_EXES.has(exe)) {
+      for (const t of outputTargets(exe, args)) {
+        if (P.isEditProtected(P.relInRepo(t, cwd))) block('download over a protected file: ' + t);
+      }
+    }
     for (const t of sh.redirectTargets(seg)) {
       if (P.isEditProtected(P.relInRepo(t, cwd))) block('redirect into a protected file: ' + t);
     }
   }
+  // After the blocking checks, so a block wins. Text matching cannot see inside these.
+  if (P.OBFUSCATED.test(cmd)) ask('obfuscated or nested command');
+}
+
+// Destination of a copy command: -Destination / -t value, else robocopy / xcopy's second path, else the last path.
+function copyDest(exe, args) {
+  const slashFlags = exe === 'xcopy' || exe === 'robocopy' || exe === 'copy';
+  const lower = args.map((a) => a.toLowerCase());
+  for (let i = 0; i < args.length; i++) {
+    const m = /^-(destination|dest|t|target-directory)(?::|=)?(.*)$/i.exec(args[i]);
+    if (!m) continue;
+    if (m[2]) return m[2];
+    if (args[i + 1]) return args[i + 1];
+  }
+  const pos = args.filter((a, i) => !a.startsWith('-') && !(slashFlags && /^\/[A-Za-z?]+([:\w]*)$/.test(a)) && !/^-(path|literalpath)$/.test(lower[i - 1] || ''));
+  if (exe === 'xcopy' || exe === 'robocopy') return pos[1] || null;
+  return pos.length >= 2 ? pos[pos.length - 1] : null;
+}
+
+// Output file named by a downloader: -OutFile x, -OutFile:x, -o x, -ox, --output x, --output=x, wget -O x.
+function outputTargets(exe, args) {
+  const out = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    let m;
+    if ((m = /^-outfile(?::|=)?(.*)$/i.exec(a))) out.push(m[1] || args[i + 1] || '');
+    else if ((m = /^--output(?:=(.*))?$/.exec(a))) out.push(m[1] || args[i + 1] || '');
+    else if (exe === 'wget' && (m = /^-O(.*)$/.exec(a))) out.push(m[1] || args[i + 1] || '');
+    else if ((exe === 'curl' || exe === 'wget') && (m = /^-o(.*)$/.exec(a))) out.push(m[1] || args[i + 1] || '');
+  }
+  return out.filter(Boolean);
 }
 
 // ---- live provider calls -----------------------------------------------------
@@ -144,6 +183,37 @@ function checkProvider(cmd, cwd) {
 }
 
 // ---- commits -----------------------------------------------------------------
+// Message and message-file forms: -m x, -mx, -am x, -amx, --message x, --message=x, -F f, -Ff, -aF f, --file f, --file=f,
+// --trailer x. Also the pathspecs of `git commit <paths>`.
+const LONG_VALUE = new Set(['--author', '--date', '--reuse-message', '--reedit-message', '--fixup', '--squash', '--template', '--cleanup']);
+function parseCommitArgs(args) {
+  const messages = [], files = [], paths = [];
+  let rest = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (rest || !a.startsWith('-')) { paths.push(a); continue; }
+    if (a === '--') { rest = true; continue; }
+    if (a.startsWith('--')) {
+      const eq = a.indexOf('=');
+      const name = eq < 0 ? a : a.slice(0, eq);
+      const val = eq < 0 ? null : a.slice(eq + 1);
+      if (name === '--message' || name === '--trailer') messages.push(val !== null ? val : args[++i] || '');
+      else if (name === '--file') files.push(val !== null ? val : args[++i] || '');
+      else if (val === null && LONG_VALUE.has(name)) i++;
+      continue;
+    }
+    for (let j = 1; j < a.length; j++) {
+      const c = a[j];
+      if (!'mFCct'.includes(c)) continue;
+      const val = a.slice(j + 1) || args[++i] || '';
+      if (c === 'm') messages.push(val);
+      else if (c === 'F') files.push(val);
+      break;
+    }
+  }
+  const unq = (v) => v.replace(/^["']|["']$/g, '');
+  return { messages: messages.map(unq), files: files.map(unq), paths: paths.filter((p) => p !== '-') };
+}
 function checkCommit(cmd, cwd) {
   let found = null;
   for (const seg of sh.allSegments(cmd)) {
@@ -151,12 +221,16 @@ function checkCommit(cmd, cwd) {
     if (g && g.sub === 'commit') { found = g; break; }
   }
   if (!found) return;
-  let text = cmd;
-  const fi = found.args.findIndex((a) => a === '-F' || a === '--file');
-  if (fi >= 0 && found.args[fi + 1] && found.args[fi + 1] !== '-') {
-    try { text += '\n' + fs.readFileSync(path.resolve(found.dir, found.args[fi + 1]), 'utf8'); } catch { /* unreadable message file: nothing to scan */ }
+  const parsed = parseCommitArgs(found.args);
+  let text = cmd + '\n' + parsed.messages.join('\n');
+  for (const f of parsed.files) {
+    if (f === '-') continue;
+    try { text += '\n' + fs.readFileSync(path.resolve(found.dir, f), 'utf8'); } catch { /* unreadable message file: nothing to scan */ }
   }
   if (P.ATTRIBUTION.test(text)) block('no attribution trailer or "generated with" line in commit messages (owner rule).');
+  for (const a of parsed.paths) {
+    if (P.isNeverStage(P.relInRepo(a, found.dir))) block('this file must never be committed (AGENTS.md rules 6 and 7): ' + a);
+  }
   if (!P.insideRepo(found.dir)) return;
   const git = (...a) => execFileSync('git', ['-C', found.dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   const staged = git('diff', '--cached', '--name-only', '-z').split('\0').filter(Boolean);
@@ -204,7 +278,7 @@ function checkRealConfig(tool, input, cmd, cwd) {
   if (cmd === null) {
     const write = P.WRITE_TOOLS.test(tool);
     for (const p of P.collectPaths(input, '', [])) {
-      const abs = path.resolve(cwd, p);
+      const abs = path.resolve(cwd, P.expandHome(p));
       if (P.inside(abs, codexDir)) block('~/.codex is off limits (it holds the owner\'s Codex login and settings): ' + p);
       if (P.inside(abs, kiroDir)) { if (write) ask('This writes under ~/.kiro (global Kiro settings). Intended?'); continue; }
       if (P.insideRepo(abs) || P.insideTmp(abs)) continue;
@@ -214,6 +288,7 @@ function checkRealConfig(tool, input, cmd, cwd) {
     }
     return;
   }
+  cmd = P.expandHome(cmd); // ~, $HOME, $env:USERPROFILE, %USERPROFILE% become the real home folder
   const homeRef = '(~|\\$env:userprofile|\\$\\{?home\\}?|%userprofile%)';
   const tmpRef = /\$env:(temp|tmp)|gettemppath|appdata\\local\\temp|%temp%|mkdtemp|tmpdir/i;
   for (const seg of sh.allSegments(cmd)) {

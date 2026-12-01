@@ -14,7 +14,7 @@
 | Script | `scripts/guard.cjs` | the four original guards |
 | Script | `scripts/guard-more.cjs` | the four new guards (`protected`, `provider`, `commit`, `realconfig`) |
 | Script | `scripts/lib/shell.cjs`, `lib/policy.cjs` | shell parsing and the rule data (protected list, never-stage list, provider names) |
-| Script | `scripts/guard-selftest.cjs` | 60 sample events; run it after any guard change |
+| Script | `scripts/guard-selftest.cjs` | 107 sample events; run it after any guard change |
 | Script | `scripts/preflight.cjs` | read-only repo state report (`--brief` for the hook) |
 | Script | `scripts/stress-check.cjs` | runs a browser check N times in a row and counts passes |
 | Steering | `steering/build-plan.md` | always: phase rules |
@@ -35,7 +35,8 @@ node .kiro/scripts/stress-check.cjs invoked --runs 8        # flake measurement 
 
 ## Notes
 
-- The hooks are guardrails against agent mistakes, not a security boundary; text matching cannot catch paths built from variables.
+- The hooks are guardrails against agent mistakes, not a security boundary; text matching cannot catch paths built from variables. Variable-built paths and some nested shells can still evade text matching.
+- `guard-protected` also asks ("obfuscated or nested command") when a command contains `$(`, a backtick, `iex`, `Invoke-Expression`, `Start-Process`, `-EncodedCommand` or `-enc`. A plain `git commit -m "$(cat ...)"` therefore asks too. `~`, `$HOME`, `$env:USERPROFILE` and `%USERPROFILE%` are expanded before the credential and `~/.codex` checks.
 - Guards fail open on an internal error (exit 1), so a bug never wedges a session. "Ask" results prompt the owner.
 - New hooks load at the next session start.
 - To change the protected list, edit `scripts/lib/policy.cjs` and re-run the self-test.
