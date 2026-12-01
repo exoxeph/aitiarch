@@ -1,5 +1,11 @@
 <div align="center">
 
+<img src="docs/media/logo-ember.svg" alt="Aitiarch logo: a brush-drawn arch shaped like an A, with an ember swash and an ink drop, beside the Aitiarch wordmark" width="560">
+
+<img src="docs/media/wordmark-ember.svg" alt="The Aitiarch wordmark, with a thin line joining the two i-dots to the final period like a constellation" width="460">
+
+<br>
+
 <img src="docs/media/hero.png" alt="Aitiarch. Your AI writes the code. You own the why. The same screens in both themes, amber Ember on the left and green Moss on the right, split by a diagonal." width="100%">
 
 <br>

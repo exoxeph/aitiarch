@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {api,ApiError,type ProjectEntry,type ProjectSummary} from '../api.ts';
 import {AddProject} from './AddProject.tsx';
+import {Lockup} from '../brand/Logo.tsx';
 import {lastOpenedText,shortenPath,statsText,thumbLayout} from './home-model.ts';
 
 type Sort='recent'|'name';
@@ -50,7 +51,7 @@ export function Home(){
  useEffect(()=>{void load();},[load]);
  return <main className="home">
   <header className="home-head">
-   <div><h1>Your notebooks</h1><p>Folders you have opened with Aitiarch. Removing one only forgets it.</p></div>
+   <div><Lockup className="home-logo" style={{width:'min(460px,100%)',height:'auto',display:'block',margin:'0 0 18px'}}/><h1>Your notebooks</h1><p>Folders you have opened with Aitiarch. Removing one only forgets it.</p></div>
    <div className="home-tools">
     <div className="seg" role="group" aria-label="Sort projects">{(['recent','name'] as const).map(s=><button key={s} type="button" aria-pressed={sort===s} onClick={()=>setSort(s)}>{s==='recent'?'Recent':'Name'}</button>)}</div>
     <button ref={addBtn} type="button" className="primary" onClick={()=>setAdding(true)}>Add project</button>
