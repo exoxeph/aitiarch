@@ -3,6 +3,7 @@
 import {describe,expect,it} from 'vitest';
 import {chatSessionArguments,claudeArguments,investigateSessionArguments} from '../server/providers/claude-arguments.ts';
 import {inspectClaudeCanary} from '../server/providers/claude-canary.ts';
+import {IsolationMonitor,normalizeClaudeEvent} from '../server/providers/claude-events.ts';
 import {inspectThinkingTokens} from '../server/providers/thinking-status.ts';
 
 const session={id:'00000000-0000-4000-8000-000000000000',resume:false,addendumFile:'addendum.md'};
@@ -10,8 +11,15 @@ const settings=(args:string[])=>JSON.parse(args[args.indexOf('--settings')+1]);
 
 describe('built-in plugins',()=>{
  it.each([['one-off',claudeArguments()],['chat',chatSessionArguments(session)],['investigate',investigateSessionArguments(session)]])('are switched off in the %s profile',(_,args)=>{
-  expect(settings(args)).toEqual({disableAllHooks:true,enabledPlugins:{
-   'cc-plugin-agents-md@builtin':false,'cc-plugin-privacy@builtin':false,'cc-plugin-plugin-authoring@builtin':false,'cc-plugin-verbs@builtin':false}});
+  const value=settings(args);
+  expect(value.disableAllHooks).toBe(true);
+  expect(Object.values(value.enabledPlugins).every(on=>on===false)).toBe(true);
+  for(const name of ['agents-md','privacy','plugin-authoring','verbs','sec-default','you-should-know'])expect(value.enabledPlugins['cc-plugin-'+name+'@builtin']).toBe(false);
+ });
+ it('names a built-in plugin that still loads, and never any other plugin',()=>{
+  const start=(source:string)=>new IsolationMonitor().observe(normalizeClaudeEvent({type:'system',subtype:'init',tools:[],mcp_servers:[],plugins:[{name:'x',source}]}));
+  expect(()=>start('cc-plugin-brand-new@builtin')).toThrow('built-in cc-plugin-brand-new@builtin still loaded');
+  expect(()=>start('someones-own@market')).toThrow(/plugins$/);
  });
 });
 

@@ -1,7 +1,10 @@
 import {modelArguments} from '../../shared/model-settings.ts';
 import type {ModelEffort} from '../../shared/setup.ts';
-/** Newer CLIs ship built-in plugins that load even in safe mode; a session reporting any plugin is stopped, so they are switched off by name. */
-export const CLAUDE_SETTINGS=JSON.stringify({disableAllHooks:true,enabledPlugins:Object.fromEntries(['agents-md','privacy','plugin-authoring','verbs'].map(name=>['cc-plugin-'+name+'@builtin',false]))});
+/** Newer CLIs ship built-in plugins that load even in safe mode, some only for a signed-in account; a session reporting any plugin is
+ *  stopped, so every built-in name found in CLI 2.1.336 is switched off. A name a CLI does not know has no effect. */
+export const CLAUDE_BUILTIN_PLUGINS=['agents-md','claude-test','diff','easel','example-prompts','hipaa-default','keep-awake','mermaid','mods-guide','plugin-authoring',
+  'privacy','promos','responsive-mode','sec-default','telemetry','terminal-progress','tips','title-mark','verbs','you-should-know'].map(name=>'cc-plugin-'+name+'@builtin');
+export const CLAUDE_SETTINGS=JSON.stringify({disableAllHooks:true,enabledPlugins:Object.fromEntries(CLAUDE_BUILTIN_PLUGINS.map(name=>[name,false]))});
 export interface ClaudeSelection {selection?:Readonly<ModelEffort>;effortSupported?:boolean}
 export function claudeArguments(options: { stream?: boolean; hardening?: readonly string[]; partial?:boolean } & ClaudeSelection = {}): string[] {
   return ['-p', '--safe-mode', '--no-session-persistence', ...(options.hardening ?? []),

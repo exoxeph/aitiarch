@@ -3,7 +3,7 @@
 // registries are checked by IsolationMonitor. Any other event the CLI adds later is 'unknown': named by its type words, counted, not fatal.
 // Text and contents never leave here except the answer text itself.
 export type ClaudeEvent=
- |{kind:'init';tools:number|null;mcpServers:number|null;plugins:number|null}
+ |{kind:'init';tools:number|null;mcpServers:number|null;plugins:number|null;/** Names of the CLI's own plugins that loaded, so a failure can say which. Never any other plugin's name. */builtins?:string[]}
  |{kind:'progress'}
  |{kind:'text';text:string}
  |{kind:'thinking';size:number}
@@ -15,6 +15,7 @@ export type ClaudeEvent=
 const word=(v:unknown)=>typeof v==='string'&&/^[a-z_]{1,40}$/.test(v)?v:'?';
 const count=(v:unknown)=>Array.isArray(v)?v.length:null;
 const TOOLISH=/tool_use|tool_result|tool_call|function_call|input_json/;
+const builtinNames=(v:unknown):string[]=>(Array.isArray(v)?v:[]).map(p=>(p as any)?.source).filter((s):s is string=>typeof s==='string'&&/^cc-plugin-[a-z0-9-]{1,40}@builtin$/.test(s)).slice(0,10);
 const size=(v:unknown)=>{try{return JSON.stringify(v)?.length??0;}catch{return Infinity;}};
 
 /** The event's type words, e.g. system/brand_new_kind or stream_event/content_block_delta/citations_delta. Never its contents. */
@@ -45,7 +46,7 @@ export function normalizeClaudeEvent(e:unknown):ClaudeEvent{
  const x=e as any;
  switch(x.type){
   case 'system':
-   if(x.subtype==='init')return {kind:'init',tools:count(x.tools),mcpServers:count(x.mcp_servers),plugins:count(x.plugins)};
+   if(x.subtype==='init'){const builtins=builtinNames(x.plugins);return {kind:'init',tools:count(x.tools),mcpServers:count(x.mcp_servers),plugins:count(x.plugins),...(builtins.length?{builtins}:{})};}
    if(x.subtype==='status'||x.subtype==='thinking_tokens')return {kind:'progress'};
    break;
   case 'rate_limit_event':case 'assistant':return {kind:'progress'}; // the assistant snapshot repeats the deltas; the answer comes from deltas and the result
@@ -86,7 +87,7 @@ export class IsolationMonitor {
   if(ev.kind==='danger')throw new IsolationError(`the CLI reported a ${ev.what==='too_deep'?'structure too deep to inspect':ev.what+' event'}`);
   if(ev.kind==='init'){
    if(++this.inits>1)throw new IsolationError('the CLI started a second session');
-   if(ev.tools!==0||ev.mcpServers!==0||ev.plugins!==0)throw new IsolationError('the session started with tools, MCP servers or plugins');
+   if(ev.tools!==0||ev.mcpServers!==0||ev.plugins!==0)throw new IsolationError('the session started with tools, MCP servers or plugins'+(ev.builtins?': built-in '+ev.builtins.join(', ')+' still loaded':''));
   }else if(!this.initialized&&(ev.kind==='text'||ev.kind==='result'))throw new IsolationError('the reply arrived before the session started');
   if(ev.kind==='unknown'&&this.unknown.length<50)this.unknown.push(ev.name);
  }
