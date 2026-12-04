@@ -16,7 +16,7 @@ import {DiagramImageStore} from '../server/diagram-image-store.ts';
 import {SessionIndex} from '../server/harness/session-index.ts';
 import {ClaudeSessionRunner} from '../server/harness/claude-session.ts';
 import {QuestionStore} from '../server/harness/questions.ts';
-import {chatSessionArguments} from '../server/providers/claude-arguments.ts';
+import {CLAUDE_SETTINGS,chatSessionArguments} from '../server/providers/claude-arguments.ts';
 import {spawnChatSession} from '../server/providers/launcher.ts';
 import {LedgerStore,appendLedger} from '../server/ledger-store.ts';
 import {DIAGRAM_MAX_TOOL_EVENTS,FENCE_WORDS,WITHHELD_WORDS} from '../shared/diagram-fence.ts';
@@ -74,7 +74,7 @@ describe('a conversation turn that may open diagrams',()=>{
   const r=await turn(runtime,ask(s.id,'m-d1','Which box feeds which?'));expect(r.error).toBeUndefined();
   const [c]=await p.calls();
   expect(at(c.args,'--tools')).toBe('Read');expect(at(c.args,'--allowedTools')).toBe('Read(./**)');expect(at(c.args,'--permission-mode')).toBe('dontAsk');
-  expect(c.args).toEqual(expect.arrayContaining(['--session-id',s.id,'--strict-mcp-config','--safe-mode','--disable-slash-commands','--setting-sources','','--settings','{"disableAllHooks":true}','--mcp-config','{"mcpServers":{}}']));
+  expect(c.args).toEqual(expect.arrayContaining(['--session-id',s.id,'--strict-mcp-config','--safe-mode','--disable-slash-commands','--setting-sources','','--settings',CLAUDE_SETTINGS,'--mcp-config','{"mcpServers":{}}']));
   expect(c.args).not.toContain('--input-format');expect(c.args).not.toContain('--dangerously-skip-permissions');expect(c.args).not.toContain('--disallowedTools');
   expect(c.stdin.split('\n\n')[0]).toBe(MANIFEST_WITH(p));expect(c.stdin.endsWith('\n\nWhich box feeds which?')).toBe(true);expect(()=>JSON.parse(c.stdin)).toThrow(); // plain text, not stream-json
   expect(c.stdin).not.toContain(PNG.toString('base64').slice(0,40));

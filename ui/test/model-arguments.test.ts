@@ -1,7 +1,7 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {mkdtemp,readFile} from 'node:fs/promises';
 import os from 'node:os';import path from 'node:path';
-import {claudeArguments,chatSessionArguments,investigateSessionArguments} from '../server/providers/claude-arguments.ts';
+import {CLAUDE_SETTINGS,claudeArguments,chatSessionArguments,investigateSessionArguments} from '../server/providers/claude-arguments.ts';
 import {assertLaunch,spawnToolless} from '../server/providers/launcher.ts';
 import {ClaudeChatStream} from '../server/providers/chat-stream.ts';
 import {createProvider} from '../server/providers/index.ts';
@@ -17,7 +17,7 @@ afterEach(()=>vi.unstubAllEnvs());
 const selected=(model:string|null,effort:string|null=null,effortSupported=false)=>({selection:{model,effort},effortSupported});
 const session={id:'11111111-2222-3333-4444-555555555555',resume:false,addendumFile:'C:\\synthetic\\system.md'};
 it('absent Claude selection preserves exact isolated argv',()=>{
- expect(claudeArguments()).toEqual(['-p','--safe-mode','--no-session-persistence','--tools','','--strict-mcp-config','--mcp-config','{"mcpServers":{}}','--setting-sources','','--settings','{"disableAllHooks":true}','--disable-slash-commands','--output-format','json']);
+ expect(claudeArguments()).toEqual(['-p','--safe-mode','--no-session-persistence','--tools','','--strict-mcp-config','--mcp-config','{"mcpServers":{}}','--setting-sources','','--settings',CLAUDE_SETTINGS,'--disable-slash-commands','--output-format','json']);
  expect(claudeArguments(selected(null) as any)).toEqual(claudeArguments());
 });
 it.each(['opus','sonnet','haiku','fable','custom-model.v2'])('adds only the validated Claude model %s',model=>{

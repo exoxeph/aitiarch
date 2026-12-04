@@ -70,7 +70,10 @@ it('accepts a newer CLI only with the same verified capability declarations and 
 it('recognizes the actual 2.1.205 hook lifecycle wording with wrapped lines', async () => {
   expect(await createProvider(config('verified-real-hook-wording')).checkAvailability()).toMatchObject({ available: true });
 });
-for (const scenario of ['verified-missing-hook-flag', 'verified-wrong-hook-meaning', 'verified-hook-mention-elsewhere']) {
+it('accepts a declared hook-events flag whatever its help wording says', async () => {
+  expect(await createProvider(config('verified-wrong-hook-meaning')).checkAvailability()).toMatchObject({ available: true });
+});
+for (const scenario of ['verified-missing-hook-flag', 'verified-hook-mention-elsewhere']) {
   it(`fails closed for ${scenario} before sending context`, async () => {
     const cli = createProvider(config(scenario));
     expect(await cli.checkAvailability()).toMatchObject({ available: false, message: expect.stringContaining('--include-hook-events') });

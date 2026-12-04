@@ -177,10 +177,9 @@ for (const provider of ['claude', 'codex'] as const) {
     expect(existsSync(record)).toBe(false);
   });
 }
-it('rejects a tools flag whose description no longer promises to disable tools', async () => {
+it('keeps Claude available when the declared tools flag is reworded; the running session check enforces no tools', async () => {
   const { cli, record } = fixture('claude', 'ambiguous-tools');
-  expect(await cli.checkAvailability()).toMatchObject({ available: false, code: 'unsupported_cli',
-    message: expect.stringContaining('--tools') });
+  expect(await cli.checkAvailability()).toMatchObject({ available: true });
   expect(existsSync(record)).toBe(false);
 });
 it('Codex read-only alone never passes a no-tools check', async () => {

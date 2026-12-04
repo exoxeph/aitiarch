@@ -6,14 +6,14 @@ export { claudeArguments } from './claude-arguments.ts';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { inspectThinkingTokens } from './thinking-status.ts';
+import { inspectThinkingTokens,isTimestamp } from './thinking-status.ts';
 
 type Event = Record<string, any>;
 const idShape = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The CLI's own progress note when partial messages are on, e.g. {type:'system',subtype:'status',status:'requesting'}: exactly one short
  *  lowercase word plus the usual ids. A status event with no status, an unfamiliar status or any other field is still an unknown event. */
 const validStatusEvent = (e: any) => e.type === 'system' && e.subtype === 'status' && typeof e.status === 'string' && /^[a-z_]{1,30}$/.test(e.status)
-  && Object.entries(e).every(([key, value]) => key === 'type' || key === 'subtype' || key === 'status' || ((key === 'uuid' || key === 'session_id') && typeof value === 'string' && idShape.test(value)));
+  && Object.entries(e).every(([key, value]) => key === 'type' || key === 'subtype' || key === 'status' || ((key === 'uuid' || key === 'session_id') && typeof value === 'string' && idShape.test(value)) || (key === 'written_at' && isTimestamp(value)));
 export function inspectClaudeCanary(events: Event[], files: string[]) {
   const starts = events.filter(e => e.type === 'system' && e.subtype === 'init');
   const init = starts[0];

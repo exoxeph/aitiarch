@@ -1,10 +1,12 @@
 import {modelArguments} from '../../shared/model-settings.ts';
 import type {ModelEffort} from '../../shared/setup.ts';
+/** Newer CLIs ship built-in plugins that load even in safe mode; a session reporting any plugin is stopped, so they are switched off by name. */
+export const CLAUDE_SETTINGS=JSON.stringify({disableAllHooks:true,enabledPlugins:Object.fromEntries(['agents-md','privacy','plugin-authoring','verbs'].map(name=>['cc-plugin-'+name+'@builtin',false]))});
 export interface ClaudeSelection {selection?:Readonly<ModelEffort>;effortSupported?:boolean}
 export function claudeArguments(options: { stream?: boolean; hardening?: readonly string[]; partial?:boolean } & ClaudeSelection = {}): string[] {
   return ['-p', '--safe-mode', '--no-session-persistence', ...(options.hardening ?? []),
     '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
-    '--setting-sources', '', '--settings', '{"disableAllHooks":true}', '--disable-slash-commands',
+    '--setting-sources', '', '--settings', CLAUDE_SETTINGS, '--disable-slash-commands',
     '--output-format', options.stream ? 'stream-json' : 'json',
     ...(options.stream ? ['--verbose', '--include-hook-events'] : []),...(options.partial?['--include-partial-messages']:[]),...modelArguments('claude',options.selection,options.effortSupported)];
 }
@@ -13,11 +15,11 @@ export function claudeArguments(options: { stream?: boolean; hardening?: readonl
  *  working folder (which holds nothing but PNG copies of the note's diagrams), everything else denied without asking. Verified on CLI 2.1.205 (shared/diagram-fence.ts). */
 export const chatSessionArguments=(p:{id:string;resume:boolean;addendumFile:string;model?:string;diagrams?:boolean}&ClaudeSelection)=>['-p','--safe-mode',
   ...(p.diagrams?['--tools','Read','--allowedTools','Read(./**)','--permission-mode','dontAsk']:['--tools','']),
-  '--strict-mcp-config','--mcp-config','{"mcpServers":{}}','--setting-sources','','--settings','{"disableAllHooks":true}','--disable-slash-commands','--output-format','stream-json','--verbose','--include-hook-events','--include-partial-messages',
+  '--strict-mcp-config','--mcp-config','{"mcpServers":{}}','--setting-sources','','--settings',CLAUDE_SETTINGS,'--disable-slash-commands','--output-format','stream-json','--verbose','--include-hook-events','--include-partial-messages',
   ...modelArguments('claude',p.selection??{model:p.model??null,effort:null},p.effortSupported),p.resume?'--resume':'--session-id',p.id,'--append-system-prompt-file',p.addendumFile];/** An investigation harness session: Read, Grep and Glob only (reads scoped to the working folder, which is the app's snapshot), everything else
  *  denied without asking, no settings, MCP, hooks or slash commands. Same session flags and instruction file as chat. */
 export const investigateSessionArguments=(p:{id:string;resume:boolean;addendumFile:string;model?:string}&ClaudeSelection)=>['-p','--safe-mode','--tools','Read,Grep,Glob',
   '--allowedTools','Read(./**)','--disallowedTools','Bash,Write,Edit,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task','--permission-mode','dontAsk',
-  '--strict-mcp-config','--mcp-config','{"mcpServers":{}}','--setting-sources','','--settings','{"disableAllHooks":true}','--disable-slash-commands',
+  '--strict-mcp-config','--mcp-config','{"mcpServers":{}}','--setting-sources','','--settings',CLAUDE_SETTINGS,'--disable-slash-commands',
   '--output-format','stream-json','--verbose','--include-hook-events','--include-partial-messages',
   ...modelArguments('claude',p.selection??{model:p.model??null,effort:null},p.effortSupported),p.resume?'--resume':'--session-id',p.id,'--append-system-prompt-file',p.addendumFile];

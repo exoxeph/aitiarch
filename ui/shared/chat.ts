@@ -111,7 +111,7 @@ export const CHAT_MESSAGES:Record<ChatErrorCode,string>={
  plan_required:'This message needs more than this conversation was approved for. Review the plan first. Nothing was sent.',grant_mismatch:'This conversation’s approval does not belong to it here. Review the plan again. Nothing was sent.',
  invalid_chat:'Invalid chat request. Nothing was sent.',review_required:'Review what will be sent before sending.',stale_review:'The chat changed. Review this message again.',
  busy:'A request is already running. Wait or cancel it.',
- hourly_cap:'This chat has reached its rolling hourly request cap.',disabled:'Chat requires the verified isolated Claude CLI provider with partial-message streaming.',
+ hourly_cap:'This chat has reached its rolling hourly request cap.',disabled:'The selected chat provider is not available for this message. Open Why? for the reason, or choose another provider.',
  cancelled:'Chat request cancelled. No partial reply was accepted.',validation:'The reply failed validation. No partial reply was accepted.',
  provider_failed:'Claude could not complete this request. No retry was made.',internal:'Something went wrong inside Aitiarch while handling this request. No retry was made.',persistence:'The reply or its ledger entry could not be saved. Do not resend automatically.',
  secrets_blocked:'Add to note blocked: this reply may contain a secret or private key. Nothing was inserted.',

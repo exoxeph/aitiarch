@@ -12,17 +12,13 @@ export type Availability = { available: true;version?:string;notices?:CliNotice[
   available: false; code: ErrorCode; message: string; version?: string; warnings?: string[];
 };
 type Requirement = readonly [flag: string, meaning: RegExp];
+/** Claude rewords its help between releases, so, as for Codex, a pinned flag only has to be declared. What the flags must do is
+ *  checked on the running session instead: one that reports any tool, MCP server or plugin is stopped. */
+const DECLARED=/(?:)/;
 const requirements: Record<CLIProviderName, readonly Requirement[]> = {
   claude: [
-    ['--print', /print response and exit/i],
-    ['--tools', /use "" to disable all tools/i],
-    ['--no-session-persistence', /disable session persistence/i],
-    ['--safe-mode', /all customizations[\s\S]*hooks[\s\S]*MCP[\s\S]*disabled/i],
-    ['--strict-mcp-config', /only use MCP servers from --mcp-config/i],
-    ['--mcp-config', /JSON files or strings/i],
-    ['--settings', /settings JSON file or a JSON string/i],
-    ['--setting-sources', /setting sources to load/i],
-    ['--disable-slash-commands', /disable all skills/i],
+    ...['--print','--tools','--no-session-persistence','--safe-mode','--strict-mcp-config','--mcp-config','--settings','--setting-sources','--disable-slash-commands']
+      .map(flag=>[flag,DECLARED] as const),
     ['--output-format', /\bjson\b/i],
   ],
   codex: [
@@ -58,11 +54,10 @@ export function assessCapabilities(config: Pick<Configuration, 'provider' | 'con
   const version=cliVersion(config.provider,versionText)??undefined,check=versionCheck(config.provider,version??null);
   if(!check.available)return {available:false,code:'unsupported_cli',message:check.reason!};
   const blocks = descriptions(help);
-  const gaps = requirements[config.provider].filter(([flag, meaning]) => !meaning.test(blocks.get(flag) ?? '')).map(([flag]) => flag);
+  const gaps = requirements[config.provider].filter(([flag, meaning]) => !blocks.has(flag) || !meaning.test(blocks.get(flag)!)).map(([flag]) => flag);
   if (config.contract === 'claude-canary-2.1.205') {
     if (config.provider !== 'claude') gaps.push('Claude isolation profile');
-    for (const [flag, meaning] of [['--verbose', /verbose/i], ['--include-hook-events', /Include all hook lifecycle events in the output stream/i]] as const)
-      if (!meaning.test(blocks.get(flag) ?? '')) gaps.push(flag);
+    for (const flag of ['--verbose','--include-hook-events']) if (!blocks.has(flag)) gaps.push(flag);
     if (!/stream-json/.test(blocks.get('--output-format') ?? '')) gaps.push('structured event stream');
   }
   // Fake executables have an explicitly empty mock registry. Never infer that a
