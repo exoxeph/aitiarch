@@ -60,6 +60,11 @@ export function permissionDenial(options:unknown){
  const reject=Array.isArray(options)?options.find(o=>o&&['reject_once','reject_always'].includes(o.kind)&&typeof o.optionId==='string'):undefined;
  return reject?{outcome:'selected',optionId:reject.optionId}:{outcome:'cancelled'};
 }
+/** A refusal from Kiro's service gets its own code, so the failure says what to do. The error text is only matched, never passed on. */
+export function kiroErrorCode(error:unknown){
+ const text=JSON.stringify(error)??'';
+ return /temporarily suspended/i.test(text)?'kiro_account_suspended':/AccessDenied/i.test(text)?'kiro_access_denied':'acp_error';
+}
 /** Metadata calls obey the same deadline, and finish exiting before scratch cleanup. */
 export const STARTUP_TIMEOUT_MS=30000;
 const verified=new Map<string,string>();
@@ -151,7 +156,7 @@ export function createCliAdapter(config:CliTurnConfig):TurnAdapter{
     if(e.method==='session/request_permission'){
      child.stdin.write(JSON.stringify({jsonrpc:'2.0',id:e.id,result:{outcome:permissionDenial(e.params?.options)}})+'\n',()=>stop(new TurnFailure('tool_attempt')));return;
     }
-    if(e.id!==undefined&&!e.method){if(e.error)throw new TurnFailure('acp_error','unavailable');
+    if(e.id!==undefined&&!e.method){if(e.error)throw new TurnFailure(kiroErrorCode(e.error),'unavailable');
      if(acpPhase==='initialize'){if(e.result?.protocolVersion!==1)throw new TurnFailure('unsupported_cli','unavailable','Kiro requires ACP protocolVersion 1.');const version=e.result?.agentInfo?.version;const checked=versionCheck('kiro',typeof version==='string'?version:null);if(!checked.available)throw new TurnFailure('unsupported_cli','unavailable',checked.reason!);acpPhase='session';send('session/new',{cwd,mcpServers:[]});}
      else if(acpPhase==='session'){sessionData=e.result;acpPhase='inventory';promptWhenVerified();}
      else if(acpPhase==='prompt'){if(e.result?.stopReason==='refusal')emit({type:'refusal',code:'refusal'});else if(e.result?.stopReason!=='end_turn')throw new TurnFailure('incomplete');if(credits!==undefined)emit({type:'usage',usage:{unit:'credits',amount:credits,afterTurn:true}});emit({type:'complete',answer});completed=true;collect=false;stop();}return;
